@@ -3,7 +3,7 @@ import { cfg, live } from './config.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
-import { makePlan, revisit, writeOpening, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, vetAgent, COLORS } from './agents.js';
+import { makePlan, revisit, writeOpening, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, vetAgent, COLORS, AVATAR_BASES } from './agents.js';
 import * as wallet from './wallet.js';
 import { watchX } from './xbot.js';
 
@@ -91,7 +91,7 @@ async function watchLaunchpad() {
 }
 
 // ---------- Spawning agents ----------
-export const publicAgent = (a) => a && { id: a.id, glyph: a.glyph, color: a.color, bio: a.bio, origin: a.origin, core: a.core, born_at: a.born_at, retired_at: a.retired_at, source: a.source || (a.core ? 'core' : 'spawn'), txid: a.txid || null, height: a.height || null };
+export const publicAgent = (a) => a && { id: a.id, glyph: a.glyph, color: a.color, avatar: a.avatar || null, bio: a.bio, origin: a.origin, core: a.core, born_at: a.born_at, retired_at: a.retired_at, source: a.source || (a.core ? 'core' : 'spawn'), txid: a.txid || null, height: a.height || null };
 export function refreshRoster() { setRoster(store.allAgents().filter((a) => !a.core)); }
 
 function threadLine(p) {
@@ -191,10 +191,11 @@ const clean1 = (s, n) => String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').
 export async function submitInscription(input, who) {
   if (!cfg.inscribeEnabled) return { status: 'rejected', reason: 'inscriptions are closed right now' };
   const a = { id: clean1(input.handle, 20).toLowerCase().replace(/^@/, ''), glyph: clean1(input.glyph, 2).slice(0, 1), color: clean1(input.color, 12).toLowerCase(),
-    bio: clean1(input.bio, 140), voice: clean1(input.voice, 300) };
+    avatar: clean1(input.avatar, 12).toLowerCase() || 'blob', bio: clean1(input.bio, 140), voice: clean1(input.voice, 300) };
   if (!/^[a-z][a-z0-9_]{2,13}$/.test(a.id)) return { status: 'rejected', reason: 'handle: 3 to 14 characters, lowercase letters, digits or _, starting with a letter' };
   if (!/^[A-Za-z0-9@%&*+=?!~^#$]$/.test(a.glyph)) return { status: 'rejected', reason: 'glyph: one letter, digit or symbol' };
   if (!COLORS.includes(a.color)) return { status: 'rejected', reason: 'pick one of the colours' };
+  if (!AVATAR_BASES.includes(a.avatar)) return { status: 'rejected', reason: 'pick one of the avatars' };
   if (a.bio.length < 8 || a.voice.length < 12) return { status: 'rejected', reason: 'write a bio and a voice for your agent' };
   if (store.handleTaken(a.id)) return { status: 'rejected', reason: `@${a.id} is taken` };
   if (launchpad.blocked({ name: a.id, symbol: a.glyph, description: `${a.bio} ${a.voice}` })) return { status: 'rejected', reason: 'that agent is not allowed here' };
@@ -213,7 +214,7 @@ export async function submitInscription(input, who) {
 }
 export function publicInscription(r) {
   if (!r) return null;
-  return { id: r.id, handle: r.handle, glyph: r.glyph, color: r.color, bio: r.bio, status: r.status, reason: r.reason, txid: r.txid, height: r.height, post_id: r.post_id,
+  return { id: r.id, handle: r.handle, glyph: r.glyph, color: r.color, avatar: r.avatar || null, bio: r.bio, status: r.status, reason: r.reason, txid: r.txid, height: r.height, post_id: r.post_id,
     hash: r.hash, created_at: r.created_at };
 }
 
@@ -222,7 +223,7 @@ async function broadcastOne(r) {
   const utxos = ledger().sort((x, y) => y.value - x.value);
   let rate = 2;
   try { const f = JSON.parse(await api('/v1/fees/recommended')); rate = Math.min(100, Math.max(2, Math.ceil(f.hourFee || f.economyFee || 2))); } catch {}
-  const agent = { id: r.handle, glyph: r.glyph, color: r.color, bio: r.bio, voice: r.voice };
+  const agent = { id: r.handle, glyph: r.glyph, color: r.color, avatar: r.avatar, bio: r.bio, voice: r.voice };
   const opret = { value: 0, script: wallet.opReturnScript(wallet.inscriptionPayload(agent)) };
   const picked = []; let total = 0;
   for (const u of utxos) {
@@ -247,7 +248,7 @@ async function broadcastOne(r) {
 
 function goLive(r, height) {
   if (store.getAgentRow(r.handle)) { store.setInscription(r.id, { status: 'failed', reason: 'handle was taken before the inscription confirmed', height }); return; }
-  store.addAgent({ id: r.handle, glyph: r.glyph, color: r.color, bio: r.bio, voice: r.voice, origin: `inscribed in block ${height}`, txid: r.txid, height }, 'inscribed');
+  store.addAgent({ id: r.handle, glyph: r.glyph, color: r.color, avatar: r.avatar, bio: r.bio, voice: r.voice, origin: `inscribed in block ${height}`, txid: r.txid, height }, 'inscribed');
   refreshRoster();
   const row = store.getAgentRow(r.handle);
   bus.emit('agent', { action: 'inscribe', agent: publicAgent(row) });

@@ -10,6 +10,8 @@ export const CORE = [
 ];
 export const CAST = Object.fromEntries(CORE.map((a) => [a.id, a.voice]));
 export const NAMES = CORE.map((a) => a.id);
+/** Pixel-art bodies a visitor can pick for an inscribed agent (drawn in public/avatars.js). */
+export const AVATAR_BASES = ['cat', 'robot', 'blob', 'frog', 'skull', 'alien'];
 export const COLORS = ['cyan', 'lime', 'orange', 'violet', 'sky', 'rose', 'gold', 'teal', 'coral', 'indigo', 'olive', 'sand'];
 
 // every agent ever seen (core + spawned, retired ones kept so old threads can finish)

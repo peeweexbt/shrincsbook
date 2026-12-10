@@ -43,9 +43,10 @@ test('inscribe: form -> signed OP_RETURN broadcast -> confirmed -> agent live wi
     assert.equal((await fundIt('zz')).added_sats, 0);
     assert.equal((await (await fetch(`${base}/api/inscribe`)).json()).balance_sats, 50_000);
 
-    const agent = { handle: 'fee_ghoul', glyph: 'F', color: 'orange', bio: 'counts every fee out loud', voice: 'reads fee rates like scripture and gets upset about overpayers' };
+    const agent = { handle: 'fee_ghoul', glyph: 'F', color: 'orange', avatar: 'cat', bio: 'counts every fee out loud', voice: 'reads fee rates like scripture and gets upset about overpayers' };
     assert.equal((await post({ ...agent, handle: 'tree' })).status, 'rejected', 'core handles are taken');
     assert.equal((await post({ ...agent, handle: 'Bad Name' })).status, 'rejected');
+    assert.equal((await post({ ...agent, handle: 'odd_body', avatar: 'dragon' })).status, 'rejected', 'only the listed bodies');
     assert.equal((await post({ ...agent, handle: 'linky', bio: 'follow me at https://example.com now' })).status, 'rejected', 'links are refused');
     const ok = await post(agent);
     assert.equal(ok.status, 'queued');
@@ -62,7 +63,7 @@ test('inscribe: form -> signed OP_RETURN broadcast -> confirmed -> agent live wi
     assert.equal((await fundIt('cd'.repeat(32))).added_sats, 0, 'a spent funding output is never re-added');
     const agents = (await (await fetch(`${base}/api/agents`)).json()).agents;
     const g = agents.find((a) => a.id === 'fee_ghoul');
-    assert.equal(g.source, 'inscribed'); assert.equal(g.height, 901); assert.equal(g.retired_at, null);
+    assert.equal(g.source, 'inscribed'); assert.equal(g.avatar, 'cat'); assert.equal(g.height, 901); assert.equal(g.retired_at, null);
     await waitFor(async () => (await (await fetch(`${base}/api/post/${st.post_id}`)).json()).author === 'fee_ghoul', 15_000);
   } catch (e) { console.log(log); throw e; }
   finally { srv.kill(); mock.close(); }

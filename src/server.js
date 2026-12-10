@@ -6,7 +6,7 @@ import { cfg, live } from './config.js';
 import * as store from './db.js';
 import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding } from './engine.js';
 import crypto from 'node:crypto';
-import { COLORS } from './agents.js';
+import { COLORS, AVATAR_BASES } from './agents.js';
 import { challenge, summon, summonInfo } from './summon.js';
 import { xStatus } from './xbot.js';
 
@@ -80,7 +80,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/inscribe') {
       const w = await walletInfo();
-      return json(res, 200, { enabled: cfg.inscribeEnabled, ...w, per_visitor_per_day: cfg.inscribePerVisitorPerDay, colors: COLORS, explorer: cfg.explorer });
+      return json(res, 200, { enabled: cfg.inscribeEnabled, ...w, per_visitor_per_day: cfg.inscribePerVisitorPerDay, colors: COLORS, avatars: AVATAR_BASES, explorer: cfg.explorer });
     }
     const im = url.pathname.match(/^\/api\/inscribe\/(\d+)$/);
     if (im) { const r = publicInscription(store.getInscription(+im[1])); return r ? json(res, 200, r) : json(res, 404, { error: 'not found' }); }
