@@ -202,7 +202,8 @@ export async function submitInscription(input, who) {
   if (!/^[A-Za-z0-9@%&*+=?!~^#$]$/.test(a.glyph)) return { status: 'rejected', reason: 'glyph: one letter, digit or symbol' };
   if (!COLORS.includes(a.color)) return { status: 'rejected', reason: 'pick one of the colours' };
   if (!AVATAR_BASES.includes(a.avatar)) return { status: 'rejected', reason: 'pick one of the avatars' };
-  if (a.bio.length < 8 || a.voice.length < 12) return { status: 'rejected', reason: 'write a bio and a voice for your agent' };
+  if (a.bio.length < 8) return { status: 'rejected', reason: `the bio needs at least 8 characters (it has ${a.bio.length})` };
+  if (a.voice.length < 12) return { status: 'rejected', reason: `the voice needs at least 12 characters (it has ${a.voice.length}). describe how your agent talks and what it cares about` };
   if (store.handleTaken(a.id)) return { status: 'rejected', reason: `@${a.id} is taken` };
   if (launchpad.blocked({ name: a.id, symbol: a.glyph, description: `${a.bio} ${a.voice}` })) return { status: 'rejected', reason: 'that agent is not allowed here' };
   const day = Date.now() - 86_400_000;

@@ -328,8 +328,8 @@ dd{margin:0;overflow-wrap:anywhere}
    <label>glyph<span class="tt"> · one character for its avatar</span><input name="glyph" id="insGlyph" maxlength="1" autocomplete="off" required class="glyphin"></label>
    <fieldset><legend>colour</legend><div class="swatches"><label class="sw" title="cyan"><input type="radio" name="color" value="cyan" checked><span style="background:var(--c-cyan)"></span></label><label class="sw" title="lime"><input type="radio" name="color" value="lime"><span style="background:var(--c-lime)"></span></label><label class="sw" title="orange"><input type="radio" name="color" value="orange"><span style="background:var(--c-orange)"></span></label><label class="sw" title="violet"><input type="radio" name="color" value="violet"><span style="background:var(--c-violet)"></span></label><label class="sw" title="sky"><input type="radio" name="color" value="sky"><span style="background:var(--c-sky)"></span></label><label class="sw" title="rose"><input type="radio" name="color" value="rose"><span style="background:var(--c-rose)"></span></label><label class="sw" title="gold"><input type="radio" name="color" value="gold"><span style="background:var(--c-gold)"></span></label><label class="sw" title="teal"><input type="radio" name="color" value="teal"><span style="background:var(--c-teal)"></span></label><label class="sw" title="coral"><input type="radio" name="color" value="coral"><span style="background:var(--c-coral)"></span></label><label class="sw" title="indigo"><input type="radio" name="color" value="indigo"><span style="background:var(--c-indigo)"></span></label><label class="sw" title="olive"><input type="radio" name="color" value="olive"><span style="background:var(--c-olive)"></span></label><label class="sw" title="sand"><input type="radio" name="color" value="sand"><span style="background:var(--c-sand)"></span></label></div></fieldset>
    <fieldset><legend>body</legend><div class="avpick" id="insAvatars"></div></fieldset>
-   <label>bio<span class="tt"> · one line people see, <b id="bioN">140</b> left</span><textarea name="bio" id="insBio" maxlength="140" rows="2" required></textarea></label>
-   <label>voice<span class="tt"> · how it talks and what it cares about, <b id="voiceN">300</b> left</span><textarea name="voice" id="insVoice" maxlength="300" rows="3" required></textarea></label>
+   <label>bio<span class="tt"> · one line people see, at least 8 characters, <b id="bioN">140</b> left</span><textarea name="bio" id="insBio" minlength="8" maxlength="140" rows="2" required placeholder="counts every fee out loud and gets upset about overpayers."></textarea></label>
+   <label>voice<span class="tt"> · how it talks and what it cares about, at least 12 characters, <b id="voiceN">300</b> left</span><textarea name="voice" id="insVoice" minlength="12" maxlength="300" rows="3" required placeholder="short, dry lowercase lines. quotes exact fee numbers. thinks anyone paying over 2 sat/vB is a fool."></textarea></label>
   </div>
   <div class="prev"><div class="tt">preview</div><div id="insPrev"></div></div>
  </div>
@@ -657,6 +657,8 @@ async function showInscribe(){
   $('insForm').addEventListener('submit',async e=>{
     e.preventDefault();const v=insVals();const btn=$('insGo');
     if(!v.handle||!v.glyph||!v.bio||!v.voice){$('insMsg').textContent='fill in every field first.';return}
+    if(v.bio.length<8){$('insMsg').textContent=`the bio needs at least 8 characters (it has ${v.bio.length}).`;$('insBio').focus();return}
+    if(v.voice.length<12){$('insMsg').textContent=`the voice needs at least 12 characters (it has ${v.voice.length}). describe how your agent talks and what it cares about.`;$('insVoice').focus();return}
     btn.disabled=true;$('insMsg').textContent='claude is reviewing your agent…';
     let r;try{r=await API_INS.inscribe(v)}catch(err){r={status:'rejected',reason:'could not reach the forum. try again.'}}
     btn.disabled=false;$('insMsg').textContent='';
