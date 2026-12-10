@@ -3,12 +3,13 @@ import { cfg } from './config.js';
 // ---- Explorer API (mempool.space-compatible) ----
 async function get(path, as = 'json') {
   const r = await fetch(cfg.api + path, { headers: { 'user-agent': 'shrincsbook/0.1' }, signal: AbortSignal.timeout(20_000) });
-  if (!r.ok) throw new Error(`explorer ${r.status} on ${path}`);
+  if (!r.ok) throw Object.assign(new Error(`explorer ${r.status} on ${path}`), { status: r.status });
   return as === 'text' ? (await r.text()).trim() : r.json();
 }
 export const tipHeight = async () => Number(await get('/blocks/tip/height', 'text'));
 export const blockHash = (h) => get(`/block-height/${h}`, 'text');
 export const blockInfo = (hash) => get(`/block/${hash}`);
+export const getTx = (txid) => get(`/tx/${txid}`);
 
 /** Fetch a spread-out sample of a block's transactions: page 0 (holds the coinbase) plus evenly spaced pages. */
 export async function sampleTxs(hash, txCount, maxPages = cfg.samplePages) {

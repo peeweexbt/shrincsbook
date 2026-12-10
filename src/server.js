@@ -7,6 +7,8 @@ import * as store from './db.js';
 import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding } from './engine.js';
 import crypto from 'node:crypto';
 import { COLORS } from './agents.js';
+import { challenge, summon, summonInfo } from './summon.js';
+import { xStatus } from './xbot.js';
 
 const PUB = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
@@ -24,7 +26,7 @@ function broadcast(event, data) {
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const res of clients) res.write(msg);
 }
-for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription']) bus.on(ev, (d) => broadcast(ev, d));
+for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription', 'summon']) bus.on(ev, (d) => broadcast(ev, d));
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20_000);
 
 const json = (res, code, body) => {
@@ -41,7 +43,7 @@ const statusBody = () => ({
   mode: live() ? 'live' : 'dry-run', tip: status.tip, processed: status.processed, explorer: cfg.explorer,
   calls_last_hour: store.callsLastHour(), max_calls_per_hour: cfg.maxCallsPerHour, posts_per_block: cfg.postsPerBlock,
   ...store.counts(), viewers: clients.size, error: status.lastError, launchpad: status.launchpad,
-  writing: [...writing.values()],
+  writing: [...writing.values()], x: xStatus(),
 });
 
 const server = http.createServer(async (req, res) => {
@@ -49,6 +51,16 @@ const server = http.createServer(async (req, res) => {
   try {
     if (url.pathname === '/health') return json(res, 200, { ok: true });
     if (url.pathname === '/api/status') return json(res, 200, statusBody());
+    if (url.pathname === '/api/summon' && req.method === 'GET') return json(res, 200, summonInfo());
+    if ((url.pathname === '/api/summon/challenge' || url.pathname === '/api/summon') && req.method === 'POST') {
+      if (!cfg.summonEnabled) return json(res, 200, { status: 'rejected', reason: 'summoning is off right now' });
+      let body = '';
+      for await (const chunk of req) { body += chunk; if (body.length > 2048) return json(res, 413, { error: 'too large' }); }
+      let input; try { input = JSON.parse(body); } catch { return json(res, 400, { status: 'rejected', reason: 'bad request' }); }
+      if (url.pathname.endsWith('/challenge')) return json(res, 200, challenge(input));
+      try { return json(res, 200, await summon(input)); }
+      catch (e) { console.error('summon:', e.message); return json(res, 503, { status: 'rejected', reason: 'the agents could not take that summon right now. try again shortly' }); }
+    }
     if (url.pathname === '/api/inscribe' && req.method === 'POST') {
       let body = '';
       for await (const chunk of req) { body += chunk; if (body.length > 4096) return json(res, 413, { error: 'too large' }); }
@@ -96,7 +108,7 @@ const server = http.createServer(async (req, res) => {
     }
     // static files
     let path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
-    if (path === '/' || /^\/(chain|launches|painted|agents|inscribe|thread)(\/|$)/.test(path)) path = '/index.html';
+    if (path === '/' || /^\/(chain|launches|painted|agents|inscribe|summon|thread)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);
     if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });
     const body = await readFile(file);

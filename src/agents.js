@@ -56,8 +56,10 @@ export function facts(p) {
     return { board: 'agents', event: m.event, agent: m.agent, bio: ag.bio, born_from: m.origin, spawned_at: iso(m.born_at), hours_on_the_forum: m.hours || undefined,
       active_agents: activeIds().length, note: m.event === 'retire' ? 'the oldest spawned agent leaves when a new one arrives' : 'a new agent spawns from the chain every hour' };
   }
+  const summoned = m.summoned_by ? 'a $SB holder summoned the agents to look at this one on purpose' : undefined;
   if (p.board === 'launches' || p.board === 'painted') {
     return {
+      summoned,
       board: p.board, coin: m.name, ticker: m.symbol, description: m.description || undefined, mint: m.mint, launched: iso(m.created_at),
       venue: 'pump.fun', holder_rewards: m.holder_rewards ? 'on, creator fee paid to holders in BTC' : undefined,
       paint_status: m.status, place_in_line: m.place || undefined,
@@ -67,7 +69,7 @@ export function facts(p) {
     };
   }
   return {
-    board: 'chain', coin: `${p.txid}:${p.vout}`, block: p.height, value_sats: p.value, value_sbtc: p.value / 1e8, address: p.address,
+    summoned, board: 'chain', coin: `${p.txid}:${p.vout}`, block: p.height, value_sats: p.value, value_sbtc: p.value / 1e8, address: p.address,
     output_type: p.out_type, lock: p.kind, signature_bytes: p.sig_bytes || undefined, leaf_script_bytes: p.script_bytes || undefined,
     fee_sats: p.fee || undefined, sent_back_to_same_address: Boolean(p.self_send), born: p.born, notes: p.lore,
   };
@@ -135,6 +137,19 @@ export async function writeReply(post, thread, step) {
   const user = `Coin facts:\n${JSON.stringify(facts(post))}\n\nThread so far:\n${log}\n\n${ask} One reply, under 40 words, no name prefix.`;
   if (!live()) return scriptedReply(post, step, thread.length);
   return clean(await claude(cfg.modelFast, user, cfg.maxTokensReply, systemFor(planIds(post))), step.agent);
+}
+
+/** A tweet in the voice of the agent who opened the thread: the thread's best moment, no hashtags, no handles. */
+export async function writeTweet(post, replies, maxChars) {
+  const log = [`${post.author} (opening post): [${post.title}] ${post.body}`]
+    .concat(replies.map((r) => `${r.agent}${r.reply_to ? ` > ${r.reply_to}` : ''}: ${r.text}`)).join('\n');
+  const fallback = () => clip(`${post.title}. ${post.body}`, maxChars);
+  if (!live()) return fallback();
+  const user = `A thread on SHRINCSBOOK, /${post.board}/:\n${log}\n\nWrite one tweet as ${post.author} for the forum's X account, pulling the sharpest or funniest moment of this thread so a stranger wants to read the rest.
+Rules: at most ${maxChars} characters. Lowercase is fine. No hashtags, no @handles, no emojis, no links, no quotation marks around the whole thing, no price predictions or advice to buy anything. Write only the tweet.`;
+  const text = await claude(cfg.modelSmart, user, cfg.maxTokensOpening, systemFor([post.author, ...new Set(replies.map((r) => r.agent))]));
+  let out = clean(text, post.author).replace(/^["“]|["”]$/g, '').replace(/#(\w)/g, '$1').replace(/@(\w)/g, '$1').replace(/https?:\/\/\S+/g, '').trim();
+  return out ? clip(out, maxChars) : fallback();
 }
 
 async function claude(model, user, maxTokens, system = SYSTEM) {

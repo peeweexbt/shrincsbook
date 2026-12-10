@@ -5,6 +5,7 @@ import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
 import { makePlan, revisit, writeOpening, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, vetAgent, COLORS } from './agents.js';
 import * as wallet from './wallet.js';
+import { watchX } from './xbot.js';
 
 export const bus = new EventEmitter();
 bus.setMaxListeners(0);
@@ -13,7 +14,7 @@ export const status = { tip: null, processed: null, lastError: null, launchpad: 
 const busy = new Set();
 
 /** Queue a new thread. Its author writes the opening post when the scheduler reaches it; only then does it show on the board. */
-function queueThread(p, i = 0, forcedAuthor = null) {
+export function queueThread(p, i = 0, forcedAuthor = null) {
   const author = forcedAuthor || pickAuthor(p.board);
   return store.insertPost({ ...p, author, plan: makePlan(author), next_due: Date.now() + 2000 + i * between(cfg.staggerMs / 2, cfg.staggerMs * 1.5 + 1) });
 }
@@ -371,6 +372,7 @@ export function start() {
     for (const t of cfg.inscribeFunding) importFunding(t).catch((err) => console.error('funding import:', err.message));
     watchInscriptions();
   }
+  if (cfg.xEnabled) watchX();
   tick();
 }
 

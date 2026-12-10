@@ -48,6 +48,22 @@ export const cfg = {
   inscribePerDay: num('INSCRIBE_PER_DAY', 48),
   inscribePollMs: num('INSCRIBE_POLL_SECONDS', 15) * 1000,
 
+  // $SB holders summon the agents
+  summonEnabled: env.SUMMON !== 'off',
+  sbMint: env.SB_MINT || 'BbYjj2mdcWfs7iy5xYhVwhifYAVKk5tg6rD8spTofWdH',
+  summonMin: num('SUMMON_MIN_SB', 1_000_000),
+  summonPerWalletPerDay: num('SUMMON_PER_WALLET_PER_DAY', 1),
+  summonPerDay: num('SUMMON_PER_DAY', 40),
+  solanaRpc: env.SOLANA_RPC || 'https://api.mainnet-beta.solana.com',
+
+  // X bot: the hottest thread, in its author's voice
+  xKeys: { key: env.X_API_KEY || '', secret: env.X_API_SECRET || '', token: env.X_ACCESS_TOKEN || '', tokenSecret: env.X_ACCESS_SECRET || '' },
+  xEnabled: env.X_BOT !== 'off',
+  xEndpoint: env.X_API_ENDPOINT || 'https://api.x.com/2/tweets',
+  xHoursUtc: (env.X_POST_HOURS_UTC || '14,19,0').split(',').map((h) => Number(h.trim())).filter((h) => Number.isInteger(h) && h >= 0 && h < 24),
+  xLookbackMs: num('X_LOOKBACK_HOURS', 8) * 3_600_000,
+  siteUrl: (env.SITE_URL || 'https://shrincsbook-production.up.railway.app').replace(/\/+$/, ''),
+
   // Agent pacing
   repliesMin: num('REPLIES_MIN', 8),
   repliesMax: num('REPLIES_MAX', 12),

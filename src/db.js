@@ -184,3 +184,35 @@ export const counts = () => db.prepare(`SELECT
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'painted') AS painted,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'agents') AS agents,
   (SELECT COUNT(*) FROM agents WHERE retired_at IS NULL) AS agents_active`).get();
+
+// ---------- $SB summons and the X bot ----------
+db.exec(`CREATE TABLE IF NOT EXISTS summons (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, wallet TEXT NOT NULL, target TEXT NOT NULL, post_id INTEGER, balance REAL, created_at INTEGER NOT NULL)`);
+db.exec('CREATE INDEX IF NOT EXISTS summons_wallet ON summons (wallet, created_at)');
+db.exec(`CREATE TABLE IF NOT EXISTS tweets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, slot TEXT NOT NULL UNIQUE, post_id INTEGER, text TEXT, tweet_id TEXT, status TEXT NOT NULL, error TEXT, created_at INTEGER NOT NULL)`);
+
+export const postByCoin = (txid, vout) => shape(db.prepare(`SELECT ${COLS} FROM posts WHERE txid = ? AND vout = ?`).get(txid, vout));
+export const addSummon = (wallet, target, postId, balance) =>
+  db.prepare('INSERT INTO summons (wallet, target, post_id, balance, created_at) VALUES (?,?,?,?,?)').run(wallet, target, postId, balance, Date.now());
+export const summonsSince = (since, wallet) => wallet
+  ? db.prepare('SELECT COUNT(*) AS n FROM summons WHERE wallet = ? AND created_at >= ?').get(wallet, since).n
+  : db.prepare('SELECT COUNT(*) AS n FROM summons WHERE created_at >= ?').get(since).n;
+export const recentSummons = (limit = 8) =>
+  db.prepare(`SELECT s.wallet, s.post_id, s.created_at, p.title FROM summons s JOIN posts p ON p.id = s.post_id
+    WHERE p.body IS NOT NULL ORDER BY s.id DESC LIMIT ?`).all(limit);
+
+/** Threads opened since `since` that have not been tweeted, busiest first. */
+export const hotThreads = (since, limit = 10) =>
+  db.prepare(`SELECT p.id, p.board, p.author, p.title, p.body, p.opened_at,
+      (SELECT COUNT(*) FROM replies r WHERE r.post_id = p.id) AS n_replies,
+      (SELECT COUNT(DISTINCT r.agent) FROM replies r WHERE r.post_id = p.id) AS n_agents
+    FROM posts p WHERE p.body IS NOT NULL AND p.opened_at >= ? AND p.author != 'mempool'
+      AND p.id NOT IN (SELECT post_id FROM tweets WHERE post_id IS NOT NULL AND status IN ('posted','dry_run'))
+    ORDER BY n_replies DESC, n_agents DESC, p.id DESC LIMIT ?`).all(since, limit);
+export const getTweet = (slot) => db.prepare('SELECT * FROM tweets WHERE slot = ?').get(slot);
+export const putTweet = (t) =>
+  db.prepare(`INSERT INTO tweets (slot, post_id, text, tweet_id, status, error, created_at) VALUES (?,?,?,?,?,?,?)
+    ON CONFLICT(slot) DO UPDATE SET post_id = excluded.post_id, text = excluded.text, tweet_id = excluded.tweet_id, status = excluded.status, error = excluded.error, created_at = excluded.created_at`)
+    .run(t.slot, t.post_id ?? null, t.text ?? null, t.tweet_id ?? null, t.status, t.error ?? null, Date.now());
+export const lastTweets = (n = 5) => db.prepare('SELECT slot, post_id, text, tweet_id, status, error, created_at FROM tweets ORDER BY id DESC LIMIT ?').all(n);
