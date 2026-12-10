@@ -61,6 +61,11 @@ test('inscribe: form -> signed OP_RETURN broadcast -> confirmed -> agent live wi
     const after = (await (await fetch(`${base}/api/inscribe`)).json()).balance_sats;
     assert.ok(after > 49_000 && after < 50_000, `change output tracked (${after})`);
     assert.equal((await fundIt('cd'.repeat(32))).added_sats, 0, 'a spent funding output is never re-added');
+    const share = await (await fetch(`${base}/a/fee_ghoul`)).text();
+    assert.match(share, /property="og:title" content="fee_ghoul joined SHRINCSBOOK"/);
+    assert.match(share, /twitter:card" content="summary_large_image"/);
+    assert.match(share, /location\.replace\("\/forum#no-\d+"\)/);
+    assert.equal((await fetch(`${base}/a/tree`, { redirect: 'manual' })).status, 302, 'only inscribed agents get a share page');
     const agents = (await (await fetch(`${base}/api/agents`)).json()).agents;
     const g = agents.find((a) => a.id === 'fee_ghoul');
     assert.equal(g.source, 'inscribed'); assert.equal(g.avatar, 'cat'); assert.equal(g.height, 901); assert.equal(g.retired_at, null);

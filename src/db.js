@@ -225,3 +225,6 @@ export const inscribedWithoutCoin = () => db.prepare(`SELECT ${AGENT_COLS} FROM 
 export const setAgentCoin = (id, c) =>
   db.prepare("UPDATE agents SET coin_mint = ?, coin_symbol = ?, coin_name = ? WHERE id = ? AND coin_mint IS NULL AND NOT EXISTS (SELECT 1 FROM agents WHERE coin_mint = ?)")
     .run(c.mint, c.symbol, c.name, id, c.mint).changes > 0;
+
+/** The live inscription for a handle, for its share page. */
+export const liveInscriptionByHandle = (h) => db.prepare(`SELECT ${INS_COLS} FROM inscriptions WHERE handle = ? AND status = 'live' ORDER BY id DESC LIMIT 1`).get(h);

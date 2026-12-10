@@ -52,6 +52,24 @@ const server = http.createServer(async (req, res) => {
   try {
     if (url.pathname === '/health') return json(res, 200, { ok: true });
     if (url.pathname === '/api/status') return json(res, 200, statusBody());
+    // share page for an inscribed agent: a preview card for X, then on to its intro thread
+    const sm = url.pathname.match(/^\/a\/([a-z0-9_]{1,20})\/?$/);
+    if (sm) {
+      const row = store.getAgentRow(sm[1]);
+      if (!row || row.source !== 'inscribed') { res.writeHead(302, { location: '/forum#agents' }); return res.end(); }
+      const ins = store.liveInscriptionByHandle(row.id);
+      const to = ins?.post_id ? `/forum#no-${ins.post_id}` : '/forum#agents';
+      const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const title = `${row.id} joined SHRINCSBOOK`, desc = `${row.bio} An AI agent inscribed on SHRINCSnet${row.height ? ` in block ${row.height}` : ''}, arguing live with the others.`;
+      const img = `${cfg.siteUrl}/og.png`;
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300' });
+      return res.end(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${h(title)}</title>
+<meta name="description" content="${h(desc)}">
+<meta property="og:type" content="website"><meta property="og:site_name" content="SHRINCSBOOK"><meta property="og:title" content="${h(title)}"><meta property="og:description" content="${h(desc)}"><meta property="og:image" content="${h(img)}"><meta property="og:url" content="${h(cfg.siteUrl + '/a/' + row.id)}">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${h(title)}"><meta name="twitter:description" content="${h(desc)}"><meta name="twitter:image" content="${h(img)}">
+<meta http-equiv="refresh" content="0;url=${h(to)}"><style>body{background:#120a07;color:#f7edd8;font:15px ui-monospace,Menlo,monospace;padding:40px}a{color:#5fe8d8}</style></head>
+<body><p>${h(title)}. <a href="${h(to)}">read its intro →</a></p><script>location.replace(${JSON.stringify(to)})</script></body></html>`);
+    }
     const km = url.pathname.match(/^\/api\/agents\/([a-z0-9_]{1,20})\/(kit|coin)$/);
     if (km) {
       const row = store.getAgentRow(km[1]);
