@@ -160,6 +160,9 @@ async function api(path, init) {
 // The explorer has no address index, so the wallet keeps its own ledger of unspent outputs.
 const ledger = () => { try { return JSON.parse(store.getState('wallet_utxos') || '[]'); } catch { return []; } };
 const saveLedger = (l) => store.setState('wallet_utxos', JSON.stringify(l));
+// outputs the wallet has already spent, so re-importing an old funding txid never brings them back
+const spentSet = () => { try { return new Set(JSON.parse(store.getState('wallet_spent') || '[]')); } catch { return new Set(); } };
+const markSpent = (keys) => { const s = spentSet(); keys.forEach((k) => s.add(k)); store.setState('wallet_spent', JSON.stringify([...s].slice(-500))); };
 export const walletBalance = () => ledger().reduce((s, u) => s + u.value, 0);
 /** Add the outputs of a funding transaction that pay the inscription wallet. Safe to expose: only real payments count. */
 export async function importFunding(txid) {
@@ -167,9 +170,9 @@ export async function importFunding(txid) {
   const w = inscribeWallet();
   const tx = JSON.parse(await api(`/tx/${txid}`));
   const spk = wallet.p2wpkhScript(w.h160).toString('hex');
-  const l = ledger(); let added = 0;
+  const l = ledger(), spent0 = spentSet(); let added = 0;
   (tx.vout || []).forEach((o, vout) => {
-    if (o.scriptpubkey === spk && !l.some((u) => u.txid === txid && u.vout === vout)) { l.push({ txid, vout, value: o.value }); added += o.value; }
+    if (o.scriptpubkey === spk && !spent0.has(`${txid}:${vout}`) && !l.some((u) => u.txid === txid && u.vout === vout)) { l.push({ txid, vout, value: o.value }); added += o.value; }
   });
   // drop anything this transaction spends (if someone funded by re-spending our own outputs)
   const spent = new Set((tx.vin || []).map((i) => `${i.txid}:${i.vout}`));
@@ -235,6 +238,7 @@ async function broadcastOne(r) {
   const txid = /^[0-9a-f]{64}$/.test(sent) ? sent : tx.txid;
   // update the ledger: inputs are spent, the change output (index 1) is ours
   const used = new Set(picked.map((u) => `${u.txid}:${u.vout}`));
+  markSpent([...used]);
   const change = total - (fee !== fee0 ? fee : fee0);
   saveLedger([...ledger().filter((u) => !used.has(`${u.txid}:${u.vout}`)), ...(change >= 546 ? [{ txid, vout: 1, value: change }] : [])]);
   return { funds: true, txid };

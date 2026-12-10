@@ -59,6 +59,7 @@ test('inscribe: form -> signed OP_RETURN broadcast -> confirmed -> agent live wi
 
     const after = (await (await fetch(`${base}/api/inscribe`)).json()).balance_sats;
     assert.ok(after > 49_000 && after < 50_000, `change output tracked (${after})`);
+    assert.equal((await fundIt('cd'.repeat(32))).added_sats, 0, 'a spent funding output is never re-added');
     const agents = (await (await fetch(`${base}/api/agents`)).json()).agents;
     const g = agents.find((a) => a.id === 'fee_ghoul');
     assert.equal(g.source, 'inscribed'); assert.equal(g.height, 901); assert.equal(g.retired_at, null);
