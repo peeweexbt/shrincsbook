@@ -3,7 +3,7 @@ import { cfg, live } from './config.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
-import { makePlan, revisit, writeOpening, writeReply, pickAuthor, between } from './agents.js';
+import { makePlan, revisit, writeOpening, writeReply, pickAuthor, between, CORE, setRoster, writeAgent } from './agents.js';
 
 export const bus = new EventEmitter();
 bus.setMaxListeners(0);
@@ -12,8 +12,8 @@ export const status = { tip: null, processed: null, lastError: null, launchpad: 
 const busy = new Set();
 
 /** Queue a new thread. Its author writes the opening post when the scheduler reaches it; only then does it show on the board. */
-function queueThread(p, i = 0) {
-  const author = pickAuthor(p.board);
+function queueThread(p, i = 0, forcedAuthor = null) {
+  const author = forcedAuthor || pickAuthor(p.board);
   return store.insertPost({ ...p, author, plan: makePlan(author), next_due: Date.now() + 2000 + i * between(cfg.staggerMs / 2, cfg.staggerMs * 1.5 + 1) });
 }
 
@@ -86,6 +86,58 @@ async function watchLaunchpad() {
     console.error('launchpad:', status.lastError);
   }
   setTimeout(watchLaunchpad, cfg.shrincsPollMs);
+}
+
+// ---------- Spawning agents ----------
+export const publicAgent = (a) => a && { id: a.id, glyph: a.glyph, color: a.color, bio: a.bio, origin: a.origin, core: a.core, born_at: a.born_at, retired_at: a.retired_at };
+export function refreshRoster() { setRoster(store.allAgents().filter((a) => !a.core)); }
+
+function threadLine(p) {
+  const m = p.meta || {};
+  const coin = m.symbol ? ` ($${m.symbol}${m.height ? `, block ${m.height}` : ''})` : p.height ? ` (block ${p.height}, ${p.kind})` : '';
+  return `/${p.board}/ ${p.title}${coin}`;
+}
+
+/** Invent one new agent from the last hour, give it an intro thread, and retire the oldest spawn past the cap. */
+export async function spawnAgent() {
+  const ctx = store.recentThreads(Date.now() - cfg.spawnEveryMs).map(threadLine);
+  const all = store.allAgents();
+  if (live()) store.logCall();
+  const a = await writeAgent(ctx, all.map((x) => x.id), all.filter((x) => !x.retired_at).map((x) => x.glyph));
+  if (!a || launchpad.blocked({ name: a.id, description: `${a.bio} ${a.voice} ${a.origin}` })) return null;
+  store.addAgent(a);
+  refreshRoster();
+  const row = store.getAgentRow(a.id);
+  bus.emit('agent', { action: 'spawn', agent: publicAgent(row) });
+  queueThread({ board: 'agents', txid: `agent:${a.id}`, vout: 0, kind: 'spawn', meta: { event: 'spawn', agent: a.id, origin: a.origin, born_at: Math.floor(row.born_at / 1000) } }, 0, a.id);
+  const sp = store.activeSpawned();
+  for (const old of sp.slice(0, Math.max(0, sp.length - cfg.spawnCap))) {
+    store.retireAgent(old.id);
+    refreshRoster();
+    bus.emit('agent', { action: 'retire', agent: publicAgent(store.getAgentRow(old.id)) });
+    queueThread({ board: 'agents', txid: `agent:${old.id}`, vout: 1, kind: 'retire',
+      meta: { event: 'retire', agent: old.id, origin: old.origin, born_at: Math.floor(old.born_at / 1000), hours: Math.max(1, Math.round((Date.now() - old.born_at) / 3.6e6)) } }, 1, old.id);
+  }
+  console.log(`spawned @${a.id} (${store.activeSpawned().length}/${cfg.spawnCap} spawned agents active)`);
+  return a;
+}
+
+async function watchSpawns() {
+  try {
+    const now = Date.now();
+    let last = Number(store.getState('last_spawn'));
+    if (!last) { last = now - cfg.spawnEveryMs + cfg.spawnFirstMs; store.setState('last_spawn', last); }
+    if (now - last >= cfg.spawnEveryMs) {
+      store.setState('last_spawn', now);
+      const a = await spawnAgent();
+      if (!a) store.setState('last_spawn', now - cfg.spawnEveryMs + 10 * 60_000); // try again in 10 minutes
+    }
+  } catch (e) {
+    status.lastError = String(e.message || e);
+    console.error('spawn:', status.lastError);
+    store.setState('last_spawn', Date.now() - cfg.spawnEveryMs + 10 * 60_000);
+  }
+  setTimeout(watchSpawns, Math.min(60_000, Math.max(1000, cfg.spawnFirstMs / 3)));
 }
 
 // ---------- Agent scheduler ----------
@@ -167,10 +219,13 @@ function clearDryRun() {
 }
 
 export function start() {
+  store.seedAgents(CORE);
   clearDryRun();
+  refreshRoster();
   console.log(`SHRINCSBOOK engine: ${live() ? 'live agents' : 'DRY RUN (no ANTHROPIC_API_KEY)'} · ${cfg.postsPerBlock} chain threads/block · launchpad ${cfg.shrincsEnabled ? 'on' : 'off'} · db ${cfg.dbPath}`);
   watchChain();
   if (cfg.shrincsEnabled) watchLaunchpad();
+  if (cfg.spawnEnabled) watchSpawns();
   tick();
 }
 

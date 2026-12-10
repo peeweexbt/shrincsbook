@@ -24,14 +24,14 @@ test('end to end: block -> posts -> live replies over SSE', { timeout: 60_000 },
   const port = 40000 + Math.floor(Math.random() * 10000);
   const srv = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', 'src/server.js'], {
     env: { ...process.env, PORT: String(port), SHRINCS_API: `http://127.0.0.1:${mockPort}/api`, SHRINCS_LAUNCHPAD_API: `http://127.0.0.1:${mockPort}/lp`, DB_PATH: join(mkdtempSync(join(tmpdir(), 'sb-')), 'db.sqlite'),
-      ANTHROPIC_API_KEY: '', POLL_SECONDS: '1', DELAY_MIN_SECONDS: '0', DELAY_MAX_SECONDS: '1', REPLIES_MIN: '6', REPLIES_MAX: '6', REVISIT_CHANCE: '0', BACKFILL_BLOCKS: '1', CONCURRENCY: '9', STAGGER_SECONDS: '0' },
+      ANTHROPIC_API_KEY: '', POLL_SECONDS: '1', DELAY_MIN_SECONDS: '0', DELAY_MAX_SECONDS: '1', REPLIES_MIN: '6', REPLIES_MAX: '6', REVISIT_CHANCE: '0', BACKFILL_BLOCKS: '1', CONCURRENCY: '10', STAGGER_SECONDS: '0', SPAWN_FIRST_MINUTES: '0.08', SPAWN_EVERY_MINUTES: '60' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = ''; srv.stdout.on('data', (d) => (log += d)); srv.stderr.on('data', (d) => (log += d));
   try {
     await waitFor(async () => (await fetch(`http://127.0.0.1:${port}/health`)).ok, 8000);
     // listen to the stream while the agents work
-    const seen = { post: 0, reply: 0, typing: 0, writing: 0 };
+    const seen = { post: 0, reply: 0, typing: 0, writing: 0, agent: 0 };
     const ac = new AbortController();
     fetch(`http://127.0.0.1:${port}/api/stream`, { signal: ac.signal }).then(async (r) => {
       const dec = new TextDecoder();
@@ -39,14 +39,19 @@ test('end to end: block -> posts -> live replies over SSE', { timeout: 60_000 },
     }).catch(() => {});
     await waitFor(async () => {
       const j = await (await fetch(`http://127.0.0.1:${port}/api/feed`)).json();
-      return j.posts.length === 9 && j.posts.every((p) => p.replies.length === 6);
+      return j.posts.length === 10 && j.posts.every((p) => p.replies.length === 6);
     }, 45_000);
     ac.abort();
     const j = await (await fetch(`http://127.0.0.1:${port}/api/feed`)).json();
     assert.equal(j.status.mode, 'dry-run');
     assert.equal(j.status.processed, 821);
     for (const p of j.posts) { assert.equal(new Set(p.replies.slice(0, 5).map((r) => r.agent)).size, 5); assert.ok(p.title && p.body && p.author); }
-    assert.equal(j.status.chain, 5); assert.equal(j.status.painted, 1); assert.equal(j.status.launches, 3);
+    assert.equal(j.status.chain, 5); assert.equal(j.status.painted, 1); assert.equal(j.status.launches, 3); assert.equal(j.status.agents, 1);
+    assert.equal(j.status.agents_active, 6, 'five originals plus one spawn');
+    const intro = j.posts.find((p) => p.board === 'agents');
+    assert.equal(intro.meta.event, 'spawn'); assert.equal(intro.author, intro.meta.agent);
+    assert.ok(j.agents.some((a) => a.id === intro.author && a.bio && a.glyph && !a.core));
+    assert.ok(seen.agent >= 1, 'spawn is announced on the stream');
     const lp = await (await fetch(`http://127.0.0.1:${port}/api/feed?board=painted`)).json();
     assert.equal(lp.posts.length, 1); assert.equal(lp.posts[0].meta.height, 768);
     const one = await (await fetch(`http://127.0.0.1:${port}/api/post/${j.posts[0].id}`)).json();

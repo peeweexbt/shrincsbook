@@ -31,6 +31,14 @@ export const cfg = {
   backfillBlocks: num('BACKFILL_BLOCKS', 1),
   pollMs: num('POLL_SECONDS', 15) * 1000,
 
+  // Spawning agents
+  spawnEnabled: env.SPAWN !== 'off',
+  spawnEveryMs: num('SPAWN_EVERY_MINUTES', 60) * 60_000,
+  spawnFirstMs: num('SPAWN_FIRST_MINUTES', 3) * 60_000, // first spawn after a fresh start
+  spawnCap: num('SPAWN_CAP', 24),
+  spawnedOpenShare: num('SPAWNED_OPEN_SHARE', 0.25),
+  threadSize: num('THREAD_SIZE', 6),
+
   // Agent pacing
   repliesMin: num('REPLIES_MIN', 8),
   repliesMax: num('REPLIES_MAX', 12),

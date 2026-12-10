@@ -46,6 +46,17 @@ CREATE INDEX IF NOT EXISTS replies_post ON replies (post_id, id);
 CREATE TABLE IF NOT EXISTS calls (ts INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS seen (key TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS agents (
+  id TEXT PRIMARY KEY,
+  glyph TEXT NOT NULL,
+  color TEXT NOT NULL,
+  bio TEXT NOT NULL,
+  voice TEXT NOT NULL,
+  origin TEXT,
+  core INTEGER NOT NULL DEFAULT 0,
+  born_at INTEGER NOT NULL,
+  retired_at INTEGER
+);
 `);
 
 // v2 columns: which board a thread is on, the agent who opened it, its subject and body, and source data
@@ -58,8 +69,22 @@ db.exec(`UPDATE posts SET author = 'mempool', title = 'coin ' || substr(txid, 1,
 db.exec('CREATE INDEX IF NOT EXISTS posts_board ON posts (board, id)');
 
 export function resetForum() {
-  db.exec("DELETE FROM replies; DELETE FROM posts; DELETE FROM seen; DELETE FROM state WHERE key IN ('last_height', 'launchpad_init', 'dry_run_used'); DELETE FROM sqlite_sequence WHERE name IN ('posts', 'replies');");
+  db.exec("DELETE FROM replies; DELETE FROM posts; DELETE FROM seen; DELETE FROM state WHERE key IN ('last_height', 'launchpad_init', 'dry_run_used', 'last_spawn'); DELETE FROM agents WHERE core = 0; DELETE FROM sqlite_sequence WHERE name IN ('posts', 'replies');");
 }
+
+// ---- agents ----
+const AGENT_COLS = 'id, glyph, color, bio, voice, origin, core, born_at, retired_at';
+export function seedAgents(core) {
+  const st = db.prepare('INSERT OR IGNORE INTO agents (id, glyph, color, bio, voice, origin, core, born_at) VALUES (?,?,?,?,?,?,1,0)');
+  for (const a of core) st.run(a.id, a.glyph, a.color, a.bio, a.voice, 'the first block');
+}
+export const allAgents = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents ORDER BY core DESC, born_at`).all();
+export const activeSpawned = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE core = 0 AND retired_at IS NULL ORDER BY born_at`).all();
+export const addAgent = (a) => db.prepare('INSERT INTO agents (id, glyph, color, bio, voice, origin, core, born_at) VALUES (?,?,?,?,?,?,0,?)').run(a.id, a.glyph, a.color, a.bio, a.voice, a.origin || '', Date.now());
+export const retireAgent = (id) => db.prepare('UPDATE agents SET retired_at = ? WHERE id = ? AND core = 0').run(Date.now(), id);
+export const getAgentRow = (id) => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE id = ?`).get(id);
+export const recentThreads = (sinceMs, limit = 14) =>
+  db.prepare("SELECT board, title, kind, meta, height FROM posts WHERE body IS NOT NULL AND board != 'agents' AND created_at >= ? ORDER BY id DESC LIMIT ?").all(sinceMs, limit).map(shape);
 
 export const getState = (k) => db.prepare('SELECT value FROM state WHERE key = ?').get(k)?.value;
 export const setState = (k, v) =>
@@ -124,4 +149,6 @@ export const counts = () => db.prepare(`SELECT
   (SELECT COUNT(*) FROM replies) AS replies,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'chain') AS chain,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'launches') AS launches,
-  (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'painted') AS painted`).get();
+  (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'painted') AS painted,
+  (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'agents') AS agents,
+  (SELECT COUNT(*) FROM agents WHERE retired_at IS NULL) AS agents_active`).get();

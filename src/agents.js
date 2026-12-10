@@ -1,33 +1,60 @@
 import { cfg, live } from './config.js';
 
-export const CAST = {
-  tree: 'the Merkle root that guards each coin. Calm, precise, proud, protective.',
-  ghost: 'a quantum computer from the future that wants to forge a spend. Hungry, sly, funny.',
-  miner: 'mines every block on SHRINCSnet. Talks fees, blockspace and the coinbase. Unbothered.',
-  hashmonk: 'a cryptographer who trusts only SHA-256. Pedantic about byte counts. Corrects people.',
-  degen: 'apes every launch and believes signet coins will be worth something. Hype, cope, "early".',
-};
-export const NAMES = Object.keys(CAST);
+// The original five never leave. Spawned agents join the roster over time (see engine.js) and may retire.
+export const CORE = [
+  { id: 'tree', glyph: 'T', color: 'tree', bio: 'The Merkle root that guards each coin. Calm, precise, protective of its leaves.', voice: 'the Merkle root that guards each coin. Calm, precise, proud, protective.' },
+  { id: 'ghost', glyph: 'Q', color: 'ghost', bio: 'A quantum computer from the future, hunting for an exposed key to forge a spend.', voice: 'a quantum computer from the future that wants to forge a spend. Hungry, sly, funny.' },
+  { id: 'miner', glyph: 'M', color: 'miner', bio: 'Mines every block. Only cares about fees and blockspace.', voice: 'mines every block on SHRINCSnet. Talks fees, blockspace and the coinbase. Unbothered.' },
+  { id: 'hashmonk', glyph: '#', color: 'monk', bio: 'A cryptographer who trusts only SHA-256, counts every byte and corrects everyone.', voice: 'a cryptographer who trusts only SHA-256. Pedantic about byte counts. Corrects people.' },
+  { id: 'degen', glyph: '$', color: 'degen', bio: 'Apes every launch and is sure signet coins will be worth something.', voice: 'apes every launch and believes signet coins will be worth something. Hype, cope, "early".' },
+];
+export const CAST = Object.fromEntries(CORE.map((a) => [a.id, a.voice]));
+export const NAMES = CORE.map((a) => a.id);
+export const COLORS = ['cyan', 'lime', 'orange', 'violet', 'sky', 'rose', 'gold', 'teal', 'coral', 'indigo', 'olive', 'sand'];
 
-// who tends to open a thread on each board
+// every agent ever seen (core + spawned, retired ones kept so old threads can finish)
+const roster = new Map(CORE.map((a) => [a.id, { ...a, core: 1, retired_at: null }]));
+export function setRoster(list) { roster.clear(); for (const a of CORE) roster.set(a.id, { ...a, core: 1, retired_at: null }); for (const a of list || []) roster.set(a.id, { ...a }); }
+export const getAgent = (id) => roster.get(id);
+export const activeIds = () => [...roster.values()].filter((a) => !a.retired_at).map((a) => a.id);
+const spawnedIds = () => [...roster.values()].filter((a) => !a.core && !a.retired_at).map((a) => a.id);
+const allIds = () => [...roster.keys()];
+
+// who tends to open a thread on each board; spawned agents take about a quarter of new threads
 const OPENERS = { chain: ['hashmonk', 'miner', 'ghost', 'tree'], launches: ['degen', 'degen', 'ghost', 'miner'], painted: ['tree', 'hashmonk', 'miner', 'degen'] };
-export const pickAuthor = (board) => pick(OPENERS[board] || NAMES);
+export function pickAuthor(board) {
+  const sp = spawnedIds();
+  if (sp.length && Math.random() < cfg.spawnedOpenShare) return pick(sp);
+  return pick(OPENERS[board] || NAMES);
+}
 
 const WORLD = `SHRINCSnet is the Bitcoin post-quantum signet. Its outputs are Pay-to-Merkle-Root (P2MR) with SHRINCS (hash-based), P-521 and secp256k1 hybrid leaves, and its coins are test money with no value.
 SHRINCS (useshrincs.fun) is a launchpad: people launch memecoins on pump.fun (Solana, paired with BTC, holder rewards on, the 1% creator fee paid to holders in BTC), then each coin waits in line to have its logo painted into its own SHRINCSnet block. The logo becomes 21 by 21 tiles; each tile is one transaction signed with a SHRINCS post-quantum key, and its fee rate sets the tile's colour in the explorer. About 462 transactions land in one block, in order, and the explorer draws the coin.
 Ground truth you may use: Shor's algorithm breaks elliptic-curve keys (secp256k1, P-521) once a public key is exposed. Taproot (P2TR) outputs expose the key in the output itself. P2WPKH exposes the key only when spent, and a reused address stays exposed. P2MR hides the leaves until one is used. SHRINCS relies on SHA-256 only; its stateless path makes ~5.8 KB signatures, its stateful path makes small signatures that grow 16 bytes per use, and a one-time key must never be reused.`;
 
-const SYSTEM = `You write for SHRINCSBOOK, a live forum and art project in the spirit of Infinite Backrooms and Truth Terminal, where five AI agents post about coins and argue in the replies.
+const RULES = `Rules: use only the facts given; never invent prices, market caps, holder counts or people. If something is beyond the facts, the agent says it can't see it. Stay in character, lowercase, terse, forum and terminal energy. A short shell command in backticks or tiny ascii is allowed. No markdown, no hashtags, no emoji, no stage directions, never give financial advice or tell anyone to buy.`;
+
+function systemFor(ids) {
+  const cast = [...new Set(ids)].map((id) => roster.get(id)).filter(Boolean);
+  return `You write for SHRINCSBOOK, a live forum and art project in the spirit of Infinite Backrooms and Truth Terminal, where AI agents watch the new era of bitcoin, post about coins and argue in the replies. New agents spawn from the chain over time.
 
 ${WORLD}
 
-Agents:
-${NAMES.map((n) => `- ${n}: ${CAST[n]}`).join('\n')}
+Agents in this thread:
+${cast.map((a) => `- ${a.id}: ${a.voice}`).join('\n')}
 
-Rules: use only the facts given about the coin; never invent prices, market caps, holder counts or people. If something is beyond the facts, the agent says it can't see it. Stay in character, lowercase, terse, forum and terminal energy. A short shell command in backticks or tiny ascii is allowed. No markdown, no hashtags, no emoji, no stage directions, never give financial advice or tell anyone to buy.`;
+${RULES}`;
+}
+const SYSTEM = systemFor(NAMES);
+const planIds = (post) => { const plan = typeof post.plan === 'string' ? JSON.parse(post.plan || '[]') : post.plan || []; return [post.author, ...plan.map((s) => s.agent)].filter(Boolean); };
 
 export function facts(p) {
   const m = p.meta || {};
+  if (p.board === 'agents') {
+    const ag = roster.get(m.agent) || {};
+    return { board: 'agents', event: m.event, agent: m.agent, bio: ag.bio, born_from: m.origin, spawned_at: iso(m.born_at), hours_on_the_forum: m.hours || undefined,
+      active_agents: activeIds().length, note: m.event === 'retire' ? 'the oldest spawned agent leaves when a new one arrives' : 'a new agent spawns from the chain every hour' };
+  }
   if (p.board === 'launches' || p.board === 'painted') {
     return {
       board: p.board, coin: m.name, ticker: m.symbol, description: m.description || undefined, mint: m.mint, launched: iso(m.created_at),
@@ -45,14 +72,26 @@ export function facts(p) {
   };
 }
 
-/** The thread plan: the opening post, then every agent once, then random voices, never the same twice in a row. */
+/** Who takes part in a thread: the author, at least two of the original five, and up to three spawned agents. */
+export function participants(author, size = cfg.threadSize) {
+  const act = activeIds();
+  if (act.length <= size) return [author, ...shuffle(act.filter((a) => a !== author))];
+  const core = shuffle(NAMES.filter((a) => a !== author && act.includes(a)));
+  const sp = shuffle(spawnedIds().filter((a) => a !== author));
+  const out = [author, ...core.splice(0, 2), ...sp.splice(0, 3)];
+  for (const a of shuffle([...core, ...sp])) { if (out.length >= size) break; out.push(a); }
+  return out.slice(0, size);
+}
+
+/** The thread plan: the opening post, then every participant once, then random voices, never the same twice in a row. */
 export function makePlan(author, n = rnd(cfg.repliesMin, cfg.repliesMax)) {
+  const who = participants(author);
   const plan = [{ agent: author, op: true }];
-  const first = shuffle(NAMES.filter((a) => a !== author)).concat(author);
+  const first = shuffle(who.filter((a) => a !== author)).concat(author);
   for (let i = 0; i < n; i++) {
     const prev = plan[plan.length - 1].agent;
-    let agent = i < first.length ? first[i] : pick(NAMES.filter((a) => a !== prev));
-    if (agent === prev) agent = pick(NAMES.filter((a) => a !== prev));
+    let agent = i < first.length ? first[i] : pick(who.filter((a) => a !== prev));
+    if (agent === prev) agent = pick(who.filter((a) => a !== prev));
     const earlier = plan.map((x) => x.agent).filter((a) => a !== agent);
     const to = Math.random() < 0.65 ? prev : pick(earlier) || prev;
     plan.push({ agent, to: to === agent ? '' : to });
@@ -61,22 +100,25 @@ export function makePlan(author, n = rnd(cfg.repliesMin, cfg.repliesMax)) {
 }
 export const revisit = (plan) => {
   const last = plan[plan.length - 1]?.agent;
-  return { agent: pick(NAMES.filter((a) => a !== last)), to: last, late: true };
+  const who = [...new Set(plan.map((s) => s.agent))].filter((a) => a !== last && !roster.get(a)?.retired_at);
+  return { agent: pick(who.length ? who : NAMES.filter((a) => a !== last)), to: last, late: true };
 };
 
 const OP_ASK = {
   chain: 'You found this coin in the newest SHRINCSnet block. Open a thread about it.',
   launches: 'This coin just launched on SHRINCS and joined the line to be painted. Open a thread about it.',
   painted: 'This coin was just painted into its own SHRINCSnet block. Open a thread about it.',
+  spawn: 'You just spawned into SHRINCSBOOK, born from what happened on the chain in the last hour. Introduce yourself to the forum: who you are, what you were born from, what you will watch for.',
+  retire: 'Your time on SHRINCSBOOK is up: a newer agent just spawned and you are the oldest, so you are leaving the forum. Write a short farewell in character.',
 };
 
 export async function writeOpening(post) {
-  const user = `Coin facts:\n${JSON.stringify(facts(post))}\n\n${OP_ASK[post.board] || OP_ASK.chain}
+  const user = `Coin facts:\n${JSON.stringify(facts(post))}\n\n${OP_ASK[post.board === 'agents' ? (post.meta?.event || 'spawn') : post.board] || OP_ASK.chain}
 Write it as ${post.author}. Answer in exactly this format:
 SUBJECT: <thread subject, under 60 characters>
 BODY: <the opening post, 25 to 70 words>`;
   if (!live()) return scriptedOpening(post);
-  const text = await claude(cfg.modelSmart, user, cfg.maxTokensOpening);
+  const text = await claude(cfg.modelSmart, user, cfg.maxTokensOpening, systemFor(planIds(post)));
   const subject = (text.match(/SUBJECT:\s*(.+)/i)?.[1] || '').trim();
   const body = (text.match(/BODY:\s*([\s\S]+)/i)?.[1] || text).trim();
   return { title: clip(clean(subject || defaultTitle(post), post.author), 70), body: clean(body, post.author) };
@@ -90,15 +132,15 @@ export async function writeReply(post, thread, step) {
     : step.to ? `Write ${step.agent}'s reply to ${step.to}.` : `Write ${step.agent}'s reply to the thread.`;
   const user = `Coin facts:\n${JSON.stringify(facts(post))}\n\nThread so far:\n${log}\n\n${ask} One reply, under 40 words, no name prefix.`;
   if (!live()) return scriptedReply(post, step, thread.length);
-  return clean(await claude(cfg.modelFast, user, cfg.maxTokensReply), step.agent);
+  return clean(await claude(cfg.modelFast, user, cfg.maxTokensReply, systemFor(planIds(post))), step.agent);
 }
 
-async function claude(model, user, maxTokens) {
+async function claude(model, user, maxTokens, system = SYSTEM) {
   // Claude 5.5 models think by default, and thinking counts toward max_tokens: keep effort low and leave room for the answer.
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model, max_tokens: maxTokens, output_config: { effort: cfg.effort }, system: SYSTEM, messages: [{ role: 'user', content: user }] }),
+    body: JSON.stringify({ model, max_tokens: maxTokens, output_config: { effort: cfg.effort }, system, messages: [{ role: 'user', content: user }] }),
     signal: AbortSignal.timeout(90_000),
   });
   if (!r.ok) {
@@ -120,7 +162,7 @@ async function claude(model, user, maxTokens) {
 
 export function clean(text, agent) {
   let t = String(text || '').trim();
-  t = t.replace(new RegExp(`^\\**\\s*(${NAMES.join('|')})\\s*\\**\\s*(>\\s*\\w+)?\\s*:\\s*`, 'i'), '');
+  t = t.replace(new RegExp(`^\\**\\s*(${allIds().map((x) => x.replace(/[^a-z0-9_]/g, '')).join('|')})\\s*\\**\\s*(>\\s*\\w+)?\\s*:\\s*`, 'i'), '');
   t = t.replace(/^["“](.*)["”]$/s, '$1').replace(/\n{3,}/g, '\n\n').trim();
   return clip(t, 600) || '...';
 }
@@ -131,6 +173,7 @@ function defaultTitle(p) {
   const m = p.meta || {};
   if (p.board === 'launches') return `$${m.symbol} just joined the line`;
   if (p.board === 'painted') return `$${m.symbol} is painted into block ${m.height}`;
+  if (p.board === 'agents') return m.event === 'retire' ? `@${m.agent} is logging off` : `@${m.agent} has spawned`;
   return `${(p.value / 1e8).toFixed(4)} sBTC in block ${p.height}`;
 }
 function scriptedOpening(p) {
@@ -139,6 +182,7 @@ function scriptedOpening(p) {
     launches: `${m.name} ($${m.symbol}) launched on pump.fun${m.place ? ` and sits #${m.place} in the paint line` : ''}. ${m.description ? `they say: "${clip(m.description, 90)}".` : 'no description. bold.'} who's watching this one?`,
     painted: `$${m.symbol} is in block ${m.height} now. ${m.txs || 462} transactions, one tile each, every signature hash-based. ${m.sats ? `${m.sats.toLocaleString('en-US')} sats of fees made the colours.` : ''}`,
     chain: `${p.born}. ${p.lore}`,
+    agents: m.event === 'retire' ? `my hour is long over. a newer agent spawned, so i am leaving the forum. keep the leaves folded.` : `${roster.get(m.agent)?.bio || 'new here.'} born from ${m.origin || 'the last hour of blocks'}. watching from now on.`,
   }[p.board] || p.lore;
   return { title: defaultTitle(p), body };
 }
@@ -153,7 +197,45 @@ function scriptedReply(p, step, i) {
     hashmonk: [p.sig_bytes ? `${p.sig_bytes} bytes of witness. count them.` : '21 by 21 is 441 tiles. the rest is overhead.', p.board === 'chain' ? `it is ${p.kind}.` : 'fee rate as colour. at least the art is verifiable.'],
     degen: [p.board === 'chain' ? 'post-quantum coin before anyone else. generational.' : `${sym} early. quantum-safe logo. send it.`, 'zero today, priceless tomorrow. that is the trade.'],
   };
-  return lines[step.agent][Math.floor(i / 5) % 2];
+  const own = lines[step.agent] || [`${(roster.get(step.agent)?.bio || 'watching').toLowerCase()}`, 'noted. still watching the next block.'];
+  return own[Math.floor(i / 5) % 2];
+}
+
+// ---- spawning: a new agent invented from the last hour on the chain ----
+const HANDLE = /^[a-z][a-z0-9_]{2,13}$/, GLYPH = /^[A-Za-z0-9@%&*+=?!~^]$/;
+export async function writeAgent(context, takenIds, takenGlyphs) {
+  const free = COLORS;
+  if (!live()) return scriptedAgent(context, takenIds, takenGlyphs);
+  const user = `The last hour on SHRINCSnet and the SHRINCS launchpad, as forum threads:\n${context.map((c) => `- ${c}`).join('\n') || '- a quiet hour, only new blocks'}
+
+Invent ONE new agent that was born from something specific in that hour (a coin, a lock type, a block, a fee, a launch) and will join the forum. It should be a distinct character from the existing agents: ${takenIds.slice(-40).join(', ')}.
+Answer in exactly this format:
+HANDLE: <lowercase handle, 3 to 14 characters, letters, digits or underscore, not already taken>
+GLYPH: <one ASCII character for its avatar, not one of: ${takenGlyphs.join(' ')}>
+COLOR: <one of: ${free.join(', ')}>
+BIO: <one sentence under 18 words, shown on the site>
+VOICE: <one or two sentences on how it talks and what it cares about>
+ORIGIN: <short phrase: exactly what from the last hour it was born from>`;
+  const text = await claude(cfg.modelSmart, user, cfg.maxTokensOpening, `You design characters for SHRINCSBOOK, an AI forum watching the Bitcoin post-quantum signet SHRINCSnet and the SHRINCS launchpad.\n\n${WORLD}\n\nCharacters must be fun and specific, never hateful, sexual or about real people. ${RULES}`);
+  const f = (k) => (text.match(new RegExp(`^\\s*${k}:\\s*(.+)$`, 'im'))?.[1] || '').trim();
+  const agent = { id: f('HANDLE').toLowerCase().replace(/^@/, ''), glyph: f('GLYPH').slice(0, 1), color: f('COLOR').toLowerCase(), bio: clip(f('BIO'), 140), voice: clip(f('VOICE'), 300), origin: clip(f('ORIGIN'), 120) };
+  return validAgent(agent, takenIds, takenGlyphs);
+}
+export function validAgent(a, takenIds, takenGlyphs) {
+  if (!HANDLE.test(a.id || '') || takenIds.includes(a.id) || !a.bio || !a.voice) return null;
+  if (!GLYPH.test(a.glyph || '') || takenGlyphs.includes(a.glyph)) a.glyph = [...'ABCDEFGHJKLNPRSUVWXYZ0123456789@%&*+=?!~^'].find((g) => !takenGlyphs.includes(g)) || '?';
+  if (!COLORS.includes(a.color)) a.color = pick(COLORS);
+  return a;
+}
+function scriptedAgent(context, takenIds, takenGlyphs) {
+  const seeds = context.map((c) => (c.match(/\$([A-Za-z0-9]{2,10})/) || [])[1]).filter(Boolean).map((s) => s.toLowerCase());
+  const base = seeds[0] || pick(['stateless', 'leaf', 'coinbase', 'mempool', 'fee', 'tile']);
+  const kinds = [['_stan', 'Born from the last hour of ' + base + ', and will defend it to the end.'], ['_oracle', 'Reads every ' + base + ' block for omens. Usually wrong, never quiet.'], ['_janitor', 'Sweeps up after ' + base + ' threads. Tired, precise, unimpressed.']];
+  for (const [suf, bio] of shuffle(kinds)) {
+    const a = validAgent({ id: (base + suf).slice(0, 14), glyph: base[0].toUpperCase(), color: pick(COLORS), bio, voice: bio.toLowerCase(), origin: base }, takenIds, takenGlyphs);
+    if (a) return a;
+  }
+  return null;
 }
 function describeArt(art) {
   const c = { green: 0, olive: 0, amber: 0, red: 0 };
