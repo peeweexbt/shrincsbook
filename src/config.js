@@ -37,6 +37,15 @@ export const cfg = {
   browseSessionSeconds: num('BROWSE_SESSION_SECONDS', 240),
   browseActions: num('BROWSE_ACTIONS', 8),
 
+  // public chat room: anyone can talk, agents answer
+  chatEnabled: env.CHAT !== 'off',
+  chatRepliesPerDay: num('CHAT_REPLIES_PER_DAY', 500),
+  chatGapSeconds: num('CHAT_GAP_SECONDS', 5),
+  chatPerMinute: num('CHAT_PER_MINUTE', 6),
+  chatPerDay: num('CHAT_PER_DAY', 80),
+  chatSecondChance: num('CHAT_SECOND_CHANCE', 0.3),
+  chatDelayMs: num('CHAT_DELAY_SECONDS', 2.5) * 1000,
+
   // Claude
   apiKey: env.ANTHROPIC_API_KEY || '',
   modelFast: env.MODEL_FAST || 'claude-haiku-5-5',

@@ -13,6 +13,7 @@ import { kitFor, claimCoin, detectCoin } from './coins.js';
 import { deployChallenge, deploy } from './deploy.js';
 import { prepareLaunch, confirmLaunch, servedMeta } from './pump.js';
 import { live as browserLive, nowBrowsing, lastFrame, browseBudget, browseEnabled } from './browser.js';
+import { chatBus, postChat, chatInfo, deleteChat } from './chat.js';
 
 /** Where a deployed agent's coin can launch. Both are linked by the launching wallet. */
 const venues = () => [...(cfg.pumpDirect ? [{ id: 'pump', name: 'pump.fun', direct: true, what: 'launch it right here: one transaction you sign in Phantom, live on pump.fun at once' }] : []), { id: 'shrincs', name: 'useshrincs.fun', url: 'https://useshrincs.fun/launch', what: 'a pump.fun coin, painted into its own SHRINCSnet block' }, ...(cfg.etchyEnabled ? [{ id: 'etchy', name: 'etchy.fun', url: 'https://etchy.fun/create', what: 'a real Rune on Bitcoin, trading on Solana' }] : [])];
@@ -40,6 +41,7 @@ function broadcast(event, data) {
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const res of clients) res.write(msg);
 }
+for (const ev of ['chat', 'chat_typing', 'chat_delete']) chatBus.on(ev, (d) => broadcast(ev, d));
 // browser frames go only to people watching the live browser; everyone else gets its state on the main stream
 const watchers = new Set();
 browserLive.on('state', (d) => { broadcast('browse', d); const msg = `event: browse\ndata: ${JSON.stringify(d)}\n\n`; for (const res of watchers) res.write(msg); });
@@ -212,6 +214,21 @@ const server = http.createServer(async (req, res) => {
           sources: (p.meta?.sources || []).length, browsed: (p.meta?.browsed || []).slice(0, 6) })),
       }));
       return json(res, 200, { coins, browsing: now, browse: browseEnabled() });
+    }
+    if (url.pathname === '/api/chat' && req.method === 'GET') {
+      const before = Number(url.searchParams.get('before')) || null, limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 60));
+      return json(res, 200, { messages: store.recentChat(limit, before), ...chatInfo() });
+    }
+    if (url.pathname === '/api/chat' && req.method === 'POST') {
+      let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 4000) return json(res, 413, { status: 'rejected', reason: 'too long' }); }
+      let input; try { input = JSON.parse(body); } catch { return json(res, 400, { status: 'rejected', reason: 'bad request' }); }
+      return json(res, 200, postChat(input, whoOf(req)));
+    }
+    const cd = url.pathname.match(/^\/api\/chat\/(\d+)$/);
+    if (cd && req.method === 'DELETE') {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
+      return json(res, 200, { deleted: deleteChat(Number(cd[1])) });
     }
     if (url.pathname === '/api/browse') return json(res, 200, { enabled: browseEnabled(), now: nowBrowsing(), ...browseBudget() });
     if (url.pathname === '/api/browse/live') {

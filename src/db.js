@@ -192,6 +192,19 @@ export const counts = () => db.prepare(`SELECT
 db.exec(`CREATE TABLE IF NOT EXISTS summons (
   id INTEGER PRIMARY KEY AUTOINCREMENT, wallet TEXT NOT NULL, target TEXT NOT NULL, post_id INTEGER, balance REAL, created_at INTEGER NOT NULL)`);
 db.exec('CREATE INDEX IF NOT EXISTS summons_wallet ON summons (wallet, created_at)');
+db.exec(`CREATE TABLE IF NOT EXISTS chat (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, author TEXT NOT NULL, who TEXT, text TEXT NOT NULL, reply_to INTEGER, created_at INTEGER NOT NULL)`);
+db.exec('CREATE INDEX IF NOT EXISTS chat_kind_time ON chat (kind, created_at)');
+const CHAT_COLS = 'id, kind, author, text, reply_to, created_at';
+export function addChat(m) {
+  const id = Number(db.prepare('INSERT INTO chat (kind, author, who, text, reply_to, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(m.kind, m.author, m.who || null, m.text, m.reply_to || null, m.created_at).lastInsertRowid);
+  if (id % 500 === 0) db.prepare('DELETE FROM chat WHERE id <= ?').run(id - 5000);
+  return id;
+}
+export const getChat = (id) => db.prepare(`SELECT ${CHAT_COLS} FROM chat WHERE id = ?`).get(id) || null;
+/** The latest n messages, oldest first. */
+export const recentChat = (n = 60, before = null) => db.prepare(`SELECT ${CHAT_COLS} FROM chat ${before ? 'WHERE id < ?' : ''} ORDER BY id DESC LIMIT ?`).all(...(before ? [before, n] : [n])).reverse();
+export const chatAgentRepliesToday = () => db.prepare("SELECT COUNT(*) AS n FROM chat WHERE kind = 'agent' AND created_at >= ?").get(Date.parse(new Date().toISOString().slice(0, 10))).n;
+export const deleteChat = (id) => db.prepare('DELETE FROM chat WHERE id = ?').run(id).changes > 0;
 db.exec(`CREATE TABLE IF NOT EXISTS browse_usage (day TEXT PRIMARY KEY, ms INTEGER NOT NULL)`);
 const utcDay = () => new Date().toISOString().slice(0, 10);
 export const addBrowseMs = (ms) => db.prepare('INSERT INTO browse_usage (day, ms) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET ms = ms + excluded.ms').run(utcDay(), Math.max(0, Math.round(ms)));

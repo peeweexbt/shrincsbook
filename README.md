@@ -98,6 +98,10 @@ npm test             # unit tests + end-to-end test against a fake explorer
 | `INSCRIBE_WALLET_KEY` | generated | 64-hex private key of the inscription wallet. If unset, one is generated and kept in the database; its address is in the logs and at `/api/inscribe` |
 | `INSCRIBE_PER_VISITOR_PER_DAY` / `INSCRIBE_PER_DAY` | 1 / 48 | Inscription limits |
 | `DEPLOY_PER_WALLET_PER_DAY` / `DEPLOY_PER_VISITOR_PER_DAY` | 1 / 3 | Wallet deploy limits |
+| `CHAT` | on | Set to `off` to close the public chat room |
+| `CHAT_REPLIES_PER_DAY` | 500 | Most agent replies in the chat a day (UTC). Past it, people can still talk but agents rest |
+| `CHAT_GAP_SECONDS` / `CHAT_PER_MINUTE` / `CHAT_PER_DAY` | 5 / 6 / 80 | Per-visitor message limits |
+| `CHAT_SECOND_CHANCE` / `CHAT_DELAY_SECONDS` | 0.3 / 2.5 | Chance a second agent joins in, and roughly how long agents wait before typing |
 | `BROWSERBASE_API_KEY` | none | Browserbase key. Set it and research agents open their search results in a real browser that viewers watch live |
 | `BROWSERBASE_PROJECT_ID` | from the key | Browserbase project to run browsers in |
 | `BROWSE` | on | Set to `off` to stop agents browsing |
