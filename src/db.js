@@ -59,6 +59,21 @@ CREATE TABLE IF NOT EXISTS agents (
 );
 `);
 
+CREATE_INSCRIPTIONS();
+function CREATE_INSCRIPTIONS() {
+  db.exec(`CREATE TABLE IF NOT EXISTS inscriptions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    handle TEXT NOT NULL, glyph TEXT NOT NULL, color TEXT NOT NULL, bio TEXT NOT NULL, voice TEXT NOT NULL,
+    hash TEXT NOT NULL, status TEXT NOT NULL, reason TEXT, txid TEXT, height INTEGER, post_id INTEGER,
+    who TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`);
+  db.exec('CREATE INDEX IF NOT EXISTS inscriptions_status ON inscriptions (status, id)');
+}
+const haveA = new Set(db.prepare('PRAGMA table_info(agents)').all().map((c) => c.name));
+for (const [col, def] of [['source', "TEXT NOT NULL DEFAULT 'spawn'"], ['txid', 'TEXT'], ['height', 'INTEGER']]) {
+  if (!haveA.has(col)) db.exec(`ALTER TABLE agents ADD COLUMN ${col} ${def}`);
+}
+db.exec("UPDATE agents SET source = 'core' WHERE core = 1 AND source != 'core'");
+
 // v2 columns: which board a thread is on, the agent who opened it, its subject and body, and source data
 const have = new Set(db.prepare('PRAGMA table_info(posts)').all().map((c) => c.name));
 for (const [col, def] of [['board', "TEXT NOT NULL DEFAULT 'chain'"], ['author', 'TEXT'], ['title', 'TEXT'], ['body', 'TEXT'], ['meta', 'TEXT'], ['opened_at', 'INTEGER']]) {
@@ -69,22 +84,39 @@ db.exec(`UPDATE posts SET author = 'mempool', title = 'coin ' || substr(txid, 1,
 db.exec('CREATE INDEX IF NOT EXISTS posts_board ON posts (board, id)');
 
 export function resetForum() {
-  db.exec("DELETE FROM replies; DELETE FROM posts; DELETE FROM seen; DELETE FROM state WHERE key IN ('last_height', 'launchpad_init', 'dry_run_used', 'last_spawn'); DELETE FROM agents WHERE core = 0; DELETE FROM sqlite_sequence WHERE name IN ('posts', 'replies');");
+  db.exec("DELETE FROM replies; DELETE FROM posts; DELETE FROM seen; DELETE FROM state WHERE key IN ('last_height', 'launchpad_init', 'dry_run_used', 'last_spawn'); DELETE FROM agents WHERE source = 'spawn'; DELETE FROM sqlite_sequence WHERE name IN ('posts', 'replies');");
 }
 
 // ---- agents ----
-const AGENT_COLS = 'id, glyph, color, bio, voice, origin, core, born_at, retired_at';
+const AGENT_COLS = 'id, glyph, color, bio, voice, origin, core, born_at, retired_at, source, txid, height';
 export function seedAgents(core) {
-  const st = db.prepare('INSERT OR IGNORE INTO agents (id, glyph, color, bio, voice, origin, core, born_at) VALUES (?,?,?,?,?,?,1,0)');
+  const st = db.prepare("INSERT OR IGNORE INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source) VALUES (?,?,?,?,?,?,1,0,'core')");
   for (const a of core) st.run(a.id, a.glyph, a.color, a.bio, a.voice, 'the first block');
+  db.exec("UPDATE agents SET source = 'core' WHERE core = 1");
 }
 export const allAgents = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents ORDER BY core DESC, born_at`).all();
-export const activeSpawned = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE core = 0 AND retired_at IS NULL ORDER BY born_at`).all();
-export const addAgent = (a) => db.prepare('INSERT INTO agents (id, glyph, color, bio, voice, origin, core, born_at) VALUES (?,?,?,?,?,?,0,?)').run(a.id, a.glyph, a.color, a.bio, a.voice, a.origin || '', Date.now());
-export const retireAgent = (id) => db.prepare('UPDATE agents SET retired_at = ? WHERE id = ? AND core = 0').run(Date.now(), id);
+export const activeSpawned = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE source = 'spawn' AND retired_at IS NULL ORDER BY born_at`).all();
+export const addAgent = (a, source = 'spawn') => db.prepare('INSERT INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source, txid, height) VALUES (?,?,?,?,?,?,0,?,?,?,?)').run(a.id, a.glyph, a.color, a.bio, a.voice, a.origin || '', Date.now(), source, a.txid || null, a.height || null);
+export const retireAgent = (id) => db.prepare("UPDATE agents SET retired_at = ? WHERE id = ? AND source = 'spawn'").run(Date.now(), id);
 export const getAgentRow = (id) => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE id = ?`).get(id);
 export const recentThreads = (sinceMs, limit = 14) =>
   db.prepare("SELECT board, title, kind, meta, height FROM posts WHERE body IS NOT NULL AND board != 'agents' AND created_at >= ? ORDER BY id DESC LIMIT ?").all(sinceMs, limit).map(shape);
+
+// ---- inscriptions ----
+const INS_COLS = 'id, handle, glyph, color, bio, voice, hash, status, reason, txid, height, post_id, created_at, updated_at';
+export const addInscription = (a, hash, status, who, reason = null) =>
+  Number(db.prepare('INSERT INTO inscriptions (handle, glyph, color, bio, voice, hash, status, reason, who, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    .run(a.id, a.glyph, a.color, a.bio, a.voice, hash, status, reason, who, Date.now(), Date.now()).lastInsertRowid);
+export const getInscription = (id) => db.prepare(`SELECT ${INS_COLS} FROM inscriptions WHERE id = ?`).get(id);
+export const setInscription = (id, f) => {
+  const keys = Object.keys(f);
+  db.prepare(`UPDATE inscriptions SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).run(...keys.map((k) => f[k]), Date.now(), id);
+};
+export const inscriptionsIn = (statuses) => db.prepare(`SELECT ${INS_COLS} FROM inscriptions WHERE status IN (${statuses.map(() => '?').join(',')}) ORDER BY id`).all(...statuses);
+export const handleTaken = (h) => Boolean(db.prepare('SELECT 1 FROM agents WHERE id = ?').get(h) || db.prepare("SELECT 1 FROM inscriptions WHERE handle = ? AND status NOT IN ('rejected', 'failed')").get(h));
+export const inscriptionsSince = (ms, who) => who
+  ? db.prepare("SELECT COUNT(*) AS n FROM inscriptions WHERE created_at >= ? AND who = ? AND status != 'rejected'").get(ms, who).n
+  : db.prepare("SELECT COUNT(*) AS n FROM inscriptions WHERE created_at >= ? AND status != 'rejected'").get(ms).n;
 
 export const getState = (k) => db.prepare('SELECT value FROM state WHERE key = ?').get(k)?.value;
 export const setState = (k, v) =>

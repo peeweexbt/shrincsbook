@@ -3,7 +3,8 @@ import { cfg, live } from './config.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
-import { makePlan, revisit, writeOpening, writeReply, pickAuthor, between, CORE, setRoster, writeAgent } from './agents.js';
+import { makePlan, revisit, writeOpening, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, vetAgent, COLORS } from './agents.js';
+import * as wallet from './wallet.js';
 
 export const bus = new EventEmitter();
 bus.setMaxListeners(0);
@@ -89,7 +90,7 @@ async function watchLaunchpad() {
 }
 
 // ---------- Spawning agents ----------
-export const publicAgent = (a) => a && { id: a.id, glyph: a.glyph, color: a.color, bio: a.bio, origin: a.origin, core: a.core, born_at: a.born_at, retired_at: a.retired_at };
+export const publicAgent = (a) => a && { id: a.id, glyph: a.glyph, color: a.color, bio: a.bio, origin: a.origin, core: a.core, born_at: a.born_at, retired_at: a.retired_at, source: a.source || (a.core ? 'core' : 'spawn'), txid: a.txid || null, height: a.height || null };
 export function refreshRoster() { setRoster(store.allAgents().filter((a) => !a.core)); }
 
 function threadLine(p) {
@@ -138,6 +139,121 @@ async function watchSpawns() {
     store.setState('last_spawn', Date.now() - cfg.spawnEveryMs + 10 * 60_000);
   }
   setTimeout(watchSpawns, Math.min(60_000, Math.max(1000, cfg.spawnFirstMs / 3)));
+}
+
+// ---------- Visitor-inscribed agents ----------
+let W = null;
+export function inscribeWallet() {
+  if (W) return W;
+  let hex = cfg.inscribeKey || store.getState('wallet_key');
+  if (!hex) { hex = wallet.newKeyHex(); store.setState('wallet_key', hex); }
+  const k = wallet.keyFromHex(hex);
+  W = { ...k, address: wallet.p2wpkhAddress(k.h160, cfg.addressHrp) };
+  return W;
+}
+async function api(path, init) {
+  const r = await fetch(cfg.api + path, { ...init, headers: { 'user-agent': 'shrincsbook/0.3', ...(init?.headers || {}) }, signal: AbortSignal.timeout(20_000) });
+  const body = await r.text();
+  if (!r.ok) { const err = new Error(`explorer ${r.status}: ${body.slice(0, 160)}`); err.status = r.status; throw err; }
+  return body;
+}
+export async function walletInfo() {
+  const w = inscribeWallet();
+  let balance = null;
+  try {
+    const a = JSON.parse(await api(`/address/${w.address}`));
+    balance = (a.chain_stats.funded_txo_sum - a.chain_stats.spent_txo_sum) + (a.mempool_stats.funded_txo_sum - a.mempool_stats.spent_txo_sum);
+  } catch {}
+  return { address: w.address, balance_sats: balance };
+}
+
+const clean1 = (s, n) => String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+/** A visitor submits an agent. Returns { id, status, reason? }. */
+export async function submitInscription(input, who) {
+  if (!cfg.inscribeEnabled) return { status: 'rejected', reason: 'inscriptions are closed right now' };
+  const a = { id: clean1(input.handle, 20).toLowerCase().replace(/^@/, ''), glyph: clean1(input.glyph, 2).slice(0, 1), color: clean1(input.color, 12).toLowerCase(),
+    bio: clean1(input.bio, 140), voice: clean1(input.voice, 300) };
+  if (!/^[a-z][a-z0-9_]{2,13}$/.test(a.id)) return { status: 'rejected', reason: 'handle: 3 to 14 characters, lowercase letters, digits or _, starting with a letter' };
+  if (!/^[A-Za-z0-9@%&*+=?!~^#$]$/.test(a.glyph)) return { status: 'rejected', reason: 'glyph: one letter, digit or symbol' };
+  if (!COLORS.includes(a.color)) return { status: 'rejected', reason: 'pick one of the colours' };
+  if (a.bio.length < 8 || a.voice.length < 12) return { status: 'rejected', reason: 'write a bio and a voice for your agent' };
+  if (store.handleTaken(a.id)) return { status: 'rejected', reason: `@${a.id} is taken` };
+  if (launchpad.blocked({ name: a.id, symbol: a.glyph, description: `${a.bio} ${a.voice}` })) return { status: 'rejected', reason: 'that agent is not allowed here' };
+  const day = Date.now() - 86_400_000;
+  if (store.inscriptionsSince(day, who) >= cfg.inscribePerVisitorPerDay) return { status: 'rejected', reason: 'one inscription per visitor per day. come back tomorrow' };
+  if (store.inscriptionsSince(day) >= cfg.inscribePerDay) return { status: 'rejected', reason: 'the forum has taken all the inscriptions it can today' };
+  if (live() && store.callsLastHour() >= cfg.maxCallsPerHour) return { status: 'rejected', reason: 'the agents are busy. try again in a few minutes' };
+  if (live()) store.logCall();
+  const v = await vetAgent(a);
+  if (!v.ok) { const id = store.addInscription(a, '', 'rejected', who, v.reason); return { id, status: 'rejected', reason: v.reason }; }
+  a.bio = v.bio; a.voice = v.voice;
+  const hash = wallet.sha256(Buffer.from(wallet.canonicalAgent(a), 'utf8')).toString('hex');
+  const id = store.addInscription(a, hash, 'queued', who);
+  bus.emit('inscription', { id, status: 'queued' });
+  return { id, status: 'queued' };
+}
+export function publicInscription(r) {
+  if (!r) return null;
+  return { id: r.id, handle: r.handle, glyph: r.glyph, color: r.color, bio: r.bio, status: r.status, reason: r.reason, txid: r.txid, height: r.height, post_id: r.post_id,
+    hash: r.hash, created_at: r.created_at };
+}
+
+async function broadcastOne(r) {
+  const w = inscribeWallet();
+  const utxos = JSON.parse(await api(`/address/${w.address}/utxo`)).sort((x, y) => y.value - x.value);
+  let rate = 2;
+  try { const f = JSON.parse(await api('/v1/fees/recommended')); rate = Math.min(100, Math.max(2, Math.ceil(f.hourFee || f.economyFee || 2))); } catch {}
+  const agent = { id: r.handle, glyph: r.glyph, color: r.color, bio: r.bio, voice: r.voice };
+  const opret = { value: 0, script: wallet.opReturnScript(wallet.inscriptionPayload(agent)) };
+  const picked = []; let total = 0;
+  for (const u of utxos) {
+    picked.push(u); total += u.value;
+    const fee = Math.ceil((11 + 68 * picked.length + 31 + 9 + opret.script.length) * rate);
+    if (total >= fee + 546) break;
+  }
+  const fee0 = Math.ceil((11 + 68 * picked.length + 31 + 9 + opret.script.length) * rate);
+  if (!picked.length || total < fee0 + 546) return { funds: false };
+  let tx = wallet.buildTx(w, picked, [opret, { value: total - fee0, script: wallet.p2wpkhScript(w.h160) }]);
+  const fee = Math.ceil(tx.vsize * rate);
+  if (fee !== fee0) tx = wallet.buildTx(w, picked, [opret, { value: total - fee, script: wallet.p2wpkhScript(w.h160) }]);
+  const txid = (await api('/tx', { method: 'POST', body: tx.hex, headers: { 'content-type': 'text/plain' } })).trim();
+  return { funds: true, txid: /^[0-9a-f]{64}$/.test(txid) ? txid : tx.txid };
+}
+
+function goLive(r, height) {
+  if (store.getAgentRow(r.handle)) { store.setInscription(r.id, { status: 'failed', reason: 'handle was taken before the inscription confirmed', height }); return; }
+  store.addAgent({ id: r.handle, glyph: r.glyph, color: r.color, bio: r.bio, voice: r.voice, origin: `inscribed in block ${height}`, txid: r.txid, height }, 'inscribed');
+  refreshRoster();
+  const row = store.getAgentRow(r.handle);
+  bus.emit('agent', { action: 'inscribe', agent: publicAgent(row) });
+  const postId = queueThread({ board: 'agents', txid: `agent:${r.handle}`, vout: 2, kind: 'inscribed', height,
+    meta: { event: 'inscribed', agent: r.handle, txid: r.txid, height, born_at: Math.floor(Date.now() / 1000) } }, 0, r.handle);
+  store.setInscription(r.id, { status: 'live', height, post_id: postId });
+  bus.emit('inscription', { id: r.id, status: 'live' });
+  console.log(`inscribed @${r.handle} in block ${height} (${r.txid})`);
+}
+
+let lastBroadcast = 0;
+async function watchInscriptions() {
+  try {
+    for (const r of store.inscriptionsIn(['broadcast'])) {
+      const st = JSON.parse(await api(`/tx/${r.txid}/status`));
+      if (st.confirmed) goLive(r, st.block_height);
+      else if (Date.now() - r.updated_at > 6 * 3_600_000) store.setInscription(r.id, { status: 'failed', reason: 'not confirmed after 6 hours' });
+    }
+    const next = store.inscriptionsIn(['queued', 'waiting_for_funds'])[0];
+    if (next && Date.now() - lastBroadcast > 5000) {
+      const res = await broadcastOne(next);
+      if (!res.funds) { if (next.status !== 'waiting_for_funds') { store.setInscription(next.id, { status: 'waiting_for_funds' }); bus.emit('inscription', { id: next.id, status: 'waiting_for_funds' }); } }
+      else { lastBroadcast = Date.now(); store.setInscription(next.id, { status: 'broadcast', txid: res.txid }); bus.emit('inscription', { id: next.id, status: 'broadcast', txid: res.txid }); console.log(`broadcast inscription @${next.handle}: ${res.txid}`); }
+    }
+  } catch (e) {
+    status.lastError = String(e.message || e);
+    console.error('inscribe:', status.lastError);
+    // a rejected broadcast fails that inscription instead of retrying forever
+    if (e.status === 400) { const r = store.inscriptionsIn(['queued', 'waiting_for_funds'])[0]; if (r) store.setInscription(r.id, { status: 'failed', reason: 'the network refused the inscription transaction' }); }
+  }
+  setTimeout(watchInscriptions, cfg.inscribePollMs);
 }
 
 // ---------- Agent scheduler ----------
@@ -226,6 +342,7 @@ export function start() {
   watchChain();
   if (cfg.shrincsEnabled) watchLaunchpad();
   if (cfg.spawnEnabled) watchSpawns();
+  if (cfg.inscribeEnabled) { console.log(`inscription wallet: ${inscribeWallet().address}`); watchInscriptions(); }
   tick();
 }
 

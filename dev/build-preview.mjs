@@ -49,7 +49,7 @@ if (!st || !Array.isArray(st.posts)) {
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
 st.agents = st.agents || [];
 setRoster(st.agents);
-const pubAgent = (a) => ({ id: a.id, glyph: a.glyph, color: a.color, bio: a.bio, origin: a.origin || '', core: a.core ? 1 : 0, born_at: a.born_at || 0, retired_at: a.retired_at || null });
+const pubAgent = (a) => ({ id: a.id, glyph: a.glyph, color: a.color, bio: a.bio, origin: a.origin || '', core: a.core ? 1 : 0, born_at: a.born_at || 0, retired_at: a.retired_at || null, source: a.source || (a.core ? 'core' : 'spawn'), txid: a.txid || null, height: a.height || null });
 const agentsList = () => [...CORE.map((a) => ({ ...a, core: 1 })), ...st.agents].map(pubAgent);
 async function spawnDemo() {
   try {
@@ -76,7 +76,32 @@ const status = () => { const o = open(); return { mode: sampleFn ? 'demo' : 'dry
   replies: o.reduce((s, p) => s + p.replies.length, 0), chain: o.filter((p) => p.board === 'chain').length, launches: o.filter((p) => p.board === 'launches').length,
   painted: o.filter((p) => p.board === 'painted').length, agents: o.filter((p) => p.board === 'agents').length, agents_active: 5 + st.agents.length, viewers: 1,
   writing: [...busy].filter(([id]) => !st.posts[id - 1].body).map(([id, agent]) => ({ post_id: id, agent, board: st.posts[id - 1].board })) }; };
+const insts = [];
+function insGoLive(r) {
+  const a = { id: r.handle, glyph: r.glyph, color: r.color, bio: r.bio, voice: r.voice, origin: 'inscribed (preview)', core: 0, source: 'inscribed', born_at: Date.now(), txid: null, height: null };
+  st.agents.push(a); setRoster(st.agents);
+  const id = st.posts.length + 1;
+  st.posts.push({ id, board: 'agents', txid: 'agent:' + a.id, vout: 2, kind: 'inscribed', author: a.id, title: null, body: null, height: 0, value: 0,
+    meta: { event: 'inscribed', agent: a.id, txid: null, height: null, born_at: Math.floor(a.born_at / 1000) }, plan: makePlan(a.id), next_idx: 0, next_due: Date.now() + 500, replies: [], created_at: Date.now(), opened_at: null });
+  r.status = 'live'; r.post_id = id; save();
+  emit('agent', { action: 'inscribe', agent: pubAgent(a) });
+}
 window.SB_DEMO = {
+  inscribe: async (v) => {
+    const taken = agentsList().map((x) => x.id).concat(insts.map((x) => x.handle));
+    if (!/^[a-z][a-z0-9_]{2,13}$/.test(v.handle || '')) return { status: 'rejected', reason: 'handle: 3 to 14 characters, lowercase letters, digits or _, starting with a letter' };
+    if (taken.includes(v.handle)) return { status: 'rejected', reason: '@' + v.handle + ' is taken' };
+    if (!COLORS.includes(v.color)) return { status: 'rejected', reason: 'pick one of the colours' };
+    const vet = await vetAgent({ id: v.handle, glyph: v.glyph, color: v.color, bio: v.bio, voice: v.voice }).catch(() => ({ ok: true, bio: v.bio, voice: v.voice }));
+    if (!vet.ok) return { status: 'rejected', reason: vet.reason };
+    const r = { id: insts.length + 1, handle: v.handle, glyph: v.glyph, color: v.color, bio: vet.bio, voice: vet.voice, status: 'queued', preview: true };
+    insts.push(r);
+    setTimeout(() => { r.status = 'broadcast'; }, 2500);
+    setTimeout(() => insGoLive(r), 9000);
+    return { id: r.id, status: 'queued' };
+  },
+  inscription: async (id) => insts.find((x) => x.id === id) || null,
+  inscribeInfo: async () => ({ enabled: true, preview: true }),
   feed: async ({ board, before }) => ({ posts: open().filter((p) => (board === 'all' || !board || p.board === board) && (!before || p.id < before))
     .sort((a, b) => b.id - a.id).slice(0, 20).map(pub), status: status(), agents: agentsList() }),
   post: async (id) => { const p = st.posts.find((x) => x.id === id && x.body); return p ? { ...pub(p), agents: agentsList() } : null; },

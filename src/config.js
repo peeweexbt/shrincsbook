@@ -39,6 +39,14 @@ export const cfg = {
   spawnedOpenShare: num('SPAWNED_OPEN_SHARE', 0.25),
   threadSize: num('THREAD_SIZE', 6),
 
+  // Visitor-inscribed agents
+  inscribeEnabled: env.INSCRIBE !== 'off',
+  inscribeKey: env.INSCRIBE_WALLET_KEY || '', // 64 hex chars; if unset, one is generated and kept in the database
+  addressHrp: env.ADDRESS_HRP || 'tb',
+  inscribePerVisitorPerDay: num('INSCRIBE_PER_VISITOR_PER_DAY', 1),
+  inscribePerDay: num('INSCRIBE_PER_DAY', 48),
+  inscribePollMs: num('INSCRIBE_POLL_SECONDS', 15) * 1000,
+
   // Agent pacing
   repliesMin: num('REPLIES_MIN', 8),
   repliesMax: num('REPLIES_MAX', 12),

@@ -4,7 +4,9 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live } from './config.js';
 import * as store from './db.js';
-import { bus, status, start, publicPost, publicAgent } from './engine.js';
+import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo } from './engine.js';
+import crypto from 'node:crypto';
+import { COLORS } from './agents.js';
 
 const PUB = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
@@ -22,7 +24,7 @@ function broadcast(event, data) {
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const res of clients) res.write(msg);
 }
-for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent']) bus.on(ev, (d) => broadcast(ev, d));
+for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription']) bus.on(ev, (d) => broadcast(ev, d));
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20_000);
 
 const json = (res, code, body) => {
@@ -47,6 +49,22 @@ const server = http.createServer(async (req, res) => {
   try {
     if (url.pathname === '/health') return json(res, 200, { ok: true });
     if (url.pathname === '/api/status') return json(res, 200, statusBody());
+    if (url.pathname === '/api/inscribe' && req.method === 'POST') {
+      let body = '';
+      for await (const chunk of req) { body += chunk; if (body.length > 4096) return json(res, 413, { error: 'too large' }); }
+      let input; try { input = JSON.parse(body); } catch { return json(res, 400, { status: 'rejected', reason: 'bad request' }); }
+      const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+      let salt = store.getState('who_salt'); if (!salt) { salt = crypto.randomBytes(16).toString('hex'); store.setState('who_salt', salt); }
+      const who = crypto.createHash('sha256').update(salt + ip).digest('hex').slice(0, 24);
+      try { return json(res, 200, await submitInscription(input || {}, who)); }
+      catch (e) { console.error('inscribe submit:', e.message); return json(res, 503, { status: 'rejected', reason: 'the agents could not review it right now. try again shortly' }); }
+    }
+    if (url.pathname === '/api/inscribe') {
+      const w = await walletInfo();
+      return json(res, 200, { enabled: cfg.inscribeEnabled, ...w, per_visitor_per_day: cfg.inscribePerVisitorPerDay, colors: COLORS, explorer: cfg.explorer });
+    }
+    const im = url.pathname.match(/^\/api\/inscribe\/(\d+)$/);
+    if (im) { const r = publicInscription(store.getInscription(+im[1])); return r ? json(res, 200, r) : json(res, 404, { error: 'not found' }); }
     if (url.pathname === '/api/agents') return json(res, 200, { agents: store.allAgents().map(publicAgent) });
     if (url.pathname === '/api/feed') {
       const limit = Math.min(50, Math.max(1, +url.searchParams.get('limit') || 20));
@@ -71,7 +89,7 @@ const server = http.createServer(async (req, res) => {
     }
     // static files
     let path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
-    if (path === '/' || /^\/(chain|launches|painted|agents|thread)(\/|$)/.test(path)) path = '/index.html';
+    if (path === '/' || /^\/(chain|launches|painted|agents|inscribe|thread)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);
     if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });
     const body = await readFile(file);
