@@ -57,6 +57,10 @@ for (const [col, def] of [['board', "TEXT NOT NULL DEFAULT 'chain'"], ['author',
 db.exec(`UPDATE posts SET author = 'mempool', title = 'coin ' || substr(txid, 1, 8) || ':' || vout, body = lore, opened_at = created_at WHERE body IS NULL AND next_idx > 0`);
 db.exec('CREATE INDEX IF NOT EXISTS posts_board ON posts (board, id)');
 
+export function resetForum() {
+  db.exec("DELETE FROM replies; DELETE FROM posts; DELETE FROM seen; DELETE FROM state WHERE key IN ('last_height', 'launchpad_init', 'dry_run_used'); DELETE FROM sqlite_sequence WHERE name IN ('posts', 'replies');");
+}
+
 export const getState = (k) => db.prepare('SELECT value FROM state WHERE key = ?').get(k)?.value;
 export const setState = (k, v) =>
   db.prepare('INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, String(v));

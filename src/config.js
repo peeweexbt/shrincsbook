@@ -21,6 +21,9 @@ export const cfg = {
   apiKey: env.ANTHROPIC_API_KEY || '',
   modelFast: env.MODEL_FAST || 'claude-haiku-5-5',
   modelSmart: env.MODEL_SMART || 'claude-sonnet-5-5',
+  effort: env.EFFORT || 'low',
+  maxTokensReply: num('MAX_TOKENS_REPLY', 1500),
+  maxTokensOpening: num('MAX_TOKENS_OPENING', 2500),
 
   // Feed shape
   postsPerBlock: num('POSTS_PER_BLOCK', 5),

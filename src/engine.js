@@ -132,8 +132,15 @@ async function runStep(row) {
     status.lastError = String(e.message || e);
     console.error(`thread ${row.id}:`, status.lastError);
     bus.emit('stopped_typing', { post_id: row.id });
-    const backoff = e.status === 429 || e.status === 529 ? 90_000 : 30_000;
-    store.delay(row.id, Date.now() + backoff);
+    if (e.status === 'refusal') {
+      // skip a step the model declines rather than retrying it forever
+      const plan2 = JSON.parse(row.plan);
+      if (plan2[row.next_idx]?.op) store.delay(row.id, null);
+      else store.advance(row.id, row.next_idx + 1, Date.now() + between(cfg.delayMinMs, cfg.delayMaxMs));
+    } else {
+      const backoff = e.status === 429 || e.status === 529 ? 90_000 : e.status === 'empty' ? 10_000 : 30_000;
+      store.delay(row.id, Date.now() + backoff);
+    }
   } finally {
     busy.delete(row.id);
   }
@@ -149,7 +156,18 @@ function tick() {
   setTimeout(tick, 1000);
 }
 
+/** Threads written by the offline voices (before an API key was set) are cleared once agents go live, so the forum starts clean. */
+function clearDryRun() {
+  if (!live()) { store.setState('dry_run_used', 1); return; }
+  if (store.getState('dry_run_used') || !store.getState('reset_v3')) {
+    store.resetForum();
+    store.setState('reset_v3', Date.now());
+    console.log('cleared dry-run and empty threads: starting the forum fresh');
+  }
+}
+
 export function start() {
+  clearDryRun();
   console.log(`SHRINCSBOOK engine: ${live() ? 'live agents' : 'DRY RUN (no ANTHROPIC_API_KEY)'} · ${cfg.postsPerBlock} chain threads/block · launchpad ${cfg.shrincsEnabled ? 'on' : 'off'} · db ${cfg.dbPath}`);
   watchChain();
   if (cfg.shrincsEnabled) watchLaunchpad();

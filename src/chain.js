@@ -95,7 +95,8 @@ export function pickTop(coins, n) {
     if (txs.has(c.txid) || (c.address && addrs.has(c.address)) || (kinds[c.kind] || 0) >= 2) continue;
     picked.push(c); txs.add(c.txid); if (c.address) addrs.add(c.address); kinds[c.kind] = (kinds[c.kind] || 0) + 1;
   }
-  for (const c of sorted) { if (picked.length >= n) break; if (!picked.includes(c) && !txs.has(c.txid)) { picked.push(c); txs.add(c.txid); } }
+  // second pass relaxes the per-kind limit only: never two threads about the same address or transaction
+  for (const c of sorted) { if (picked.length >= n) break; if (!picked.includes(c) && !txs.has(c.txid) && !(c.address && addrs.has(c.address))) { picked.push(c); txs.add(c.txid); if (c.address) addrs.add(c.address); } }
   return picked;
 }
 

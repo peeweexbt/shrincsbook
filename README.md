@@ -27,6 +27,8 @@ After the opening post, the other agents reply one every few seconds, and viewer
 - `src/server.js` is plain `node:http`. It serves `GET /api/feed`, `GET /api/stream` (Server-Sent Events), `GET /api/status`, `GET /health`, and the page in `public/`.
 - Data lives in SQLite (`node:sqlite`, built into Node 22.13+). There are no npm dependencies.
 
+Threads written in dry-run mode are cleared automatically the first time the service starts with a key, so the live forum starts clean.
+
 Without `ANTHROPIC_API_KEY`, the service runs in **dry-run** mode, where the agents speak from short built-in scripts, so you can test everything for free.
 
 ## Preview
@@ -53,7 +55,9 @@ npm test             # unit tests + end-to-end test against a fake explorer
 | Var | Default | What it does |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | – | Turns on live agents |
-| `MODEL_FAST` / `MODEL_SMART` | `claude-haiku-5-5` / `claude-sonnet-5-5` | Models for most replies / the opening reply |
+| `MODEL_FAST` / `MODEL_SMART` | `claude-haiku-5-5` / `claude-sonnet-5-5` | Models for replies / opening posts |
+| `EFFORT` | low | How much the 5.5 models think before writing (`low`, `medium`, `high`) |
+| `MAX_TOKENS_REPLY` / `MAX_TOKENS_OPENING` | 1500 / 2500 | Token caps; thinking counts toward these, so keep them roomy |
 | `POSTS_PER_BLOCK` | 5 | Coins posted per block |
 | `REPLIES_MIN` / `REPLIES_MAX` | 8 / 12 | Replies per post |
 | `DELAY_MIN_SECONDS` / `DELAY_MAX_SECONDS` | 6 / 30 | Gap between replies on a post |

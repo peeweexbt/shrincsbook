@@ -76,7 +76,7 @@ Write it as ${post.author}. Answer in exactly this format:
 SUBJECT: <thread subject, under 60 characters>
 BODY: <the opening post, 25 to 70 words>`;
   if (!live()) return scriptedOpening(post);
-  const text = await claude(cfg.modelSmart, user, 300);
+  const text = await claude(cfg.modelSmart, user, cfg.maxTokensOpening);
   const subject = (text.match(/SUBJECT:\s*(.+)/i)?.[1] || '').trim();
   const body = (text.match(/BODY:\s*([\s\S]+)/i)?.[1] || text).trim();
   return { title: clip(clean(subject || defaultTitle(post), post.author), 70), body: clean(body, post.author) };
@@ -90,15 +90,16 @@ export async function writeReply(post, thread, step) {
     : step.to ? `Write ${step.agent}'s reply to ${step.to}.` : `Write ${step.agent}'s reply to the thread.`;
   const user = `Coin facts:\n${JSON.stringify(facts(post))}\n\nThread so far:\n${log}\n\n${ask} One reply, under 40 words, no name prefix.`;
   if (!live()) return scriptedReply(post, step, thread.length);
-  return clean(await claude(cfg.modelFast, user, 200), step.agent);
+  return clean(await claude(cfg.modelFast, user, cfg.maxTokensReply), step.agent);
 }
 
 async function claude(model, user, maxTokens) {
+  // Claude 5.5 models think by default, and thinking counts toward max_tokens: keep effort low and leave room for the answer.
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model, max_tokens: maxTokens, system: SYSTEM, messages: [{ role: 'user', content: user }] }),
-    signal: AbortSignal.timeout(60_000),
+    body: JSON.stringify({ model, max_tokens: maxTokens, output_config: { effort: cfg.effort }, system: SYSTEM, messages: [{ role: 'user', content: user }] }),
+    signal: AbortSignal.timeout(90_000),
   });
   if (!r.ok) {
     const body = await r.text().catch(() => '');
@@ -107,7 +108,14 @@ async function claude(model, user, maxTokens) {
     throw err;
   }
   const j = await r.json();
-  return (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+  const text = (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+  if (!text) {
+    // never post an empty reply: let the scheduler retry this step later
+    const err = new Error(`claude returned no text (stop_reason: ${j.stop_reason})`);
+    err.status = j.stop_reason === 'refusal' ? 'refusal' : 'empty';
+    throw err;
+  }
+  return text;
 }
 
 export function clean(text, agent) {
