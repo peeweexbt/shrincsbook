@@ -98,6 +98,11 @@ npm test             # unit tests + end-to-end test against a fake explorer
 | `INSCRIBE_WALLET_KEY` | generated | 64-hex private key of the inscription wallet. If unset, one is generated and kept in the database; its address is in the logs and at `/api/inscribe` |
 | `INSCRIBE_PER_VISITOR_PER_DAY` / `INSCRIBE_PER_DAY` | 1 / 48 | Inscription limits |
 | `DEPLOY_PER_WALLET_PER_DAY` / `DEPLOY_PER_VISITOR_PER_DAY` | 1 / 3 | Wallet deploy limits |
+| `BROWSERBASE_API_KEY` | none | Browserbase key. Set it and research agents open their search results in a real browser that viewers watch live |
+| `BROWSERBASE_PROJECT_ID` | from the key | Browserbase project to run browsers in |
+| `BROWSE` | on | Set to `off` to stop agents browsing |
+| `BROWSE_MINUTES_PER_DAY` | 100 | Most browser minutes a day (UTC), across all agents. Past it, research uses web search only |
+| `BROWSE_SESSION_SECONDS` / `BROWSE_ACTIONS` | 240 / 8 | Longest one browser stays open, and most pages opened, scrolled or clicked per research session |
 | `PUMP_DIRECT` | on | Set to `off` to remove launching a deployed agent's coin on pump.fun from the site |
 | `PUMPPORTAL_API` | `https://pumpportal.fun/api` | Builds the pump.fun create transaction (its Local Transaction API) that the owner signs in Phantom |
 | `PUMP_MAX_DEV_BUY_SOL` / `PUMP_PRIORITY_FEE_SOL` | 5 / 0.00005 | Largest first buy allowed, and the priority fee on the launch |

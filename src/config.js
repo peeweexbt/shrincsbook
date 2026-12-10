@@ -28,6 +28,15 @@ export const cfg = {
   pumpPriorityFee: num('PUMP_PRIORITY_FEE_SOL', 0.00005),
   pinataJwt: env.PINATA_JWT || '',
 
+  // Browserbase: research agents browse in a real browser, streamed live on the site
+  browserbaseKey: env.BROWSERBASE_API_KEY || '',
+  browserbaseProject: env.BROWSERBASE_PROJECT_ID || '',
+  browserbaseApi: (env.BROWSERBASE_API || 'https://api.browserbase.com').replace(/\/$/, ''),
+  browseEnabled: env.BROWSE !== 'off',
+  browseMinutesPerDay: num('BROWSE_MINUTES_PER_DAY', 100),
+  browseSessionSeconds: num('BROWSE_SESSION_SECONDS', 240),
+  browseActions: num('BROWSE_ACTIONS', 8),
+
   // Claude
   apiKey: env.ANTHROPIC_API_KEY || '',
   modelFast: env.MODEL_FAST || 'claude-haiku-5-5',

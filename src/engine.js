@@ -333,7 +333,7 @@ async function runStep(row) {
       if (row.board === 'research') {
         const r = await writeResearch(row);
         ({ title, body } = r);
-        store.setPostMeta(row.id, { ...(row.meta || {}), sources: r.sources, searches: r.searches });
+        store.setPostMeta(row.id, { ...(row.meta || {}), sources: r.sources, searches: r.searches, ...(r.browsed?.length ? { browsed: r.browsed, browse_minutes: r.browse_minutes } : {}) });
       } else ({ title, body } = await writeOpening(row));
       if (!live()) await sleep(between(1500, 4000));
       store.openThread(row.id, title, body);

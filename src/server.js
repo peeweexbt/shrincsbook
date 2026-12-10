@@ -12,6 +12,7 @@ import { xStatus } from './xbot.js';
 import { kitFor, claimCoin, detectCoin } from './coins.js';
 import { deployChallenge, deploy } from './deploy.js';
 import { prepareLaunch, confirmLaunch, servedMeta } from './pump.js';
+import { live as browserLive, nowBrowsing, lastFrame, browseBudget, browseEnabled } from './browser.js';
 
 /** Where a deployed agent's coin can launch. Both are linked by the launching wallet. */
 const venues = () => [...(cfg.pumpDirect ? [{ id: 'pump', name: 'pump.fun', direct: true, what: 'launch it right here: one transaction you sign in Phantom, live on pump.fun at once' }] : []), { id: 'shrincs', name: 'useshrincs.fun', url: 'https://useshrincs.fun/launch', what: 'a pump.fun coin, painted into its own SHRINCSnet block' }, ...(cfg.etchyEnabled ? [{ id: 'etchy', name: 'etchy.fun', url: 'https://etchy.fun/create', what: 'a real Rune on Bitcoin, trading on Solana' }] : [])];
@@ -39,6 +40,11 @@ function broadcast(event, data) {
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const res of clients) res.write(msg);
 }
+// browser frames go only to people watching the live browser; everyone else gets its state on the main stream
+const watchers = new Set();
+browserLive.on('state', (d) => { broadcast('browse', d); const msg = `event: browse\ndata: ${JSON.stringify(d)}\n\n`; for (const res of watchers) res.write(msg); });
+browserLive.on('frame', (f) => { const msg = `event: frame\ndata: ${JSON.stringify(f)}\n\n`; for (const res of watchers) res.write(msg); });
+setInterval(() => { for (const res of watchers) res.write(': ping\n\n'); }, 20_000);
 for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription', 'summon']) bus.on(ev, (d) => broadcast(ev, d));
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20_000);
 
@@ -56,7 +62,7 @@ const statusBody = () => ({
   mode: live() ? 'live' : 'dry-run', tip: status.tip, processed: status.processed, explorer: cfg.explorer,
   calls_last_hour: store.callsLastHour(), max_calls_per_hour: cfg.maxCallsPerHour, posts_per_block: cfg.postsPerBlock,
   ...store.counts(), viewers: clients.size, error: status.lastError, launchpad: status.launchpad,
-  writing: [...writing.values()], x: xStatus(),
+  writing: [...writing.values()], x: xStatus(), browse: { enabled: browseEnabled(), now: nowBrowsing(), ...browseBudget() },
 });
 
 const server = http.createServer(async (req, res) => {
@@ -179,6 +185,17 @@ const server = http.createServer(async (req, res) => {
       if (!p || !p.body) return json(res, 404, { error: 'not found' });
       const one = { ...publicPost(p), typing: typing.has(p.id) ? [typing.get(p.id)] : [] };
       return json(res, 200, { ...one, agents: agentsFor([one]) });
+    }
+    if (url.pathname === '/api/browse') return json(res, 200, { enabled: browseEnabled(), now: nowBrowsing(), ...browseBudget() });
+    if (url.pathname === '/api/browse/live') {
+      if (watchers.size >= 300) return json(res, 503, { error: 'too many watching right now' });
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+      const n = nowBrowsing(), f = lastFrame();
+      res.write(`event: browse\ndata: ${JSON.stringify(n ? { ...n, status: 'active' } : { status: 'idle' })}\n\n`);
+      if (n && f) res.write(`event: frame\ndata: ${JSON.stringify({ id: n.id, data: f })}\n\n`);
+      watchers.add(res);
+      req.on('close', () => watchers.delete(res));
+      return;
     }
     if (url.pathname === '/api/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });

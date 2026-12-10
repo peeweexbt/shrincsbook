@@ -191,6 +191,10 @@ export const counts = () => db.prepare(`SELECT
 db.exec(`CREATE TABLE IF NOT EXISTS summons (
   id INTEGER PRIMARY KEY AUTOINCREMENT, wallet TEXT NOT NULL, target TEXT NOT NULL, post_id INTEGER, balance REAL, created_at INTEGER NOT NULL)`);
 db.exec('CREATE INDEX IF NOT EXISTS summons_wallet ON summons (wallet, created_at)');
+db.exec(`CREATE TABLE IF NOT EXISTS browse_usage (day TEXT PRIMARY KEY, ms INTEGER NOT NULL)`);
+const utcDay = () => new Date().toISOString().slice(0, 10);
+export const addBrowseMs = (ms) => db.prepare('INSERT INTO browse_usage (day, ms) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET ms = ms + excluded.ms').run(utcDay(), Math.max(0, Math.round(ms)));
+export const browseMsToday = () => db.prepare('SELECT ms FROM browse_usage WHERE day = ?').get(utcDay())?.ms || 0;
 db.exec(`CREATE TABLE IF NOT EXISTS coin_meta (mint TEXT PRIMARY KEY, png BLOB NOT NULL, json TEXT NOT NULL, created_at INTEGER NOT NULL)`);
 /** Logo and metadata of coins launched from the forum, served for good at /m/<mint>.png and .json. */
 export const putCoinMeta = (mint, png, json) => db.prepare('INSERT OR REPLACE INTO coin_meta (mint, png, json, created_at) VALUES (?, ?, ?, ?)').run(mint, png, json, Date.now());
