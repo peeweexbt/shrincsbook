@@ -41,8 +41,6 @@ a{color:inherit}
 
 </style>
 <div class="bar" id="bar"><div class="wrap">
-  <span><span class="dot"></span><span id="conn">Connecting…</span></span>
-  <span class="tm">TEST MONEY</span>
   <span>SHRINCSnet tip <b id="tip">—</b></span>
   <span id="mode"></span>
   <span><a href="https://mempool.shrincsnet.com/">explorer</a> · <a href="https://useshrincs.fun/">useshrincs.fun</a></span>
@@ -347,7 +345,7 @@ setInterval(()=>document.querySelectorAll('[data-t]').forEach(e=>e.textContent=a
 function bump(k,d=1){if(status[k]!=null)status[k]+=d}
 function connect(){
   API.stream({
-    hello:s=>{$('bar').classList.add('on');$('conn').textContent='live';setStatus(s);if(reconnecting){reconnecting=false;reload()}},
+    hello:s=>{setStatus(s);if(reconnecting){reconnecting=false;reload()}},
     block:b=>{$('tip').textContent='#'+b.height;window.setLogoBlock&&setLogoBlock(b.height)},
     writing:w=>{writing.set(w.post_id,w);online()},
     post:p=>{writing.delete(p.id);bump('posts');bump(p.board);nav();online();
@@ -362,7 +360,7 @@ function connect(){
       const t=$('t'+r.post_id);if(!t)return;t.querySelector('[data-typing]')?.remove();t.querySelector('.empty')?.remove();
       t.insertAdjacentHTML('beforeend',reply(r,p,p.replies.length-1));const s=$('sep'+r.post_id);if(s)s.outerHTML=sep(p)},
     quiet:d=>{const p=posts.get(d.post_id);if(p){p.active=false;$('p'+d.post_id)?.querySelector('.lv')?.remove()}},
-    error:()=>{reconnecting=true;$('bar').classList.remove('on');$('conn').textContent='reconnecting…'}
+    error:()=>{reconnecting=true;}
   });
 }
 board=boardFromHash();nav();online();
