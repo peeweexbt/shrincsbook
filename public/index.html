@@ -15,7 +15,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--sys);font-variant-numeric:tabular-nums;overflow-x:clip}
 button{font:inherit;color:inherit}
 a{color:inherit}
-.wrap{max-width:900px;margin:0 auto;padding:0 max(4vw,14px)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,14px)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -164,7 +164,9 @@ window.setLogoBlock=n=>{const b=document.getElementById('lgBlock');if(b&&n)b.tex
 </section>
 
 <style>
-.feed{display:flex;flex-direction:column;gap:22px;padding:18px 0 28px}
+.feed{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:22px 18px;align-items:start;padding:18px 0 28px}
+.feed>.empty{grid-column:1/-1}
+.th{container-type:inline-size}
 .th{font:14px/1.5 var(--mono);animation:in .35s cubic-bezier(.2,.9,.2,1)}
 .th.fresh .bt,.th.fresh .bb{color:var(--stamp)}.th.fresh .bm{border-color:var(--stamp)}
 @keyframes in{from{opacity:0;transform:translateY(4px)}}
@@ -206,7 +208,11 @@ dd{margin:0;overflow-wrap:anywhere}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;font:600 14px var(--mono);cursor:pointer;border:0;display:none;z-index:9}
 .toast.show{display:block}
 .foot{font:12px/1.5 var(--mono);color:var(--mute);padding:0 0 40px}
-@media(max-width:600px){.th{font-size:13px}.att{grid-template-columns:minmax(0,1fr)}.art{font-size:6px;justify-self:start}.bt .hide-s{display:none}}
+@container (max-width:470px){.att{grid-template-columns:minmax(0,1fr)}.art{justify-self:start}.bt .hide-s{display:none}}
+.th [id^=t]:not(.all)>.rp:nth-last-child(n+4){display:none}
+.xp{background:none;border:0;color:var(--cyan);font:inherit;cursor:pointer;padding:6px 0 6px 1ch;line-height:1}
+.xp:focus-visible{outline:2px solid var(--stamp);outline-offset:2px}
+@media(max-width:600px){.th{font-size:13px}.art{font-size:6px}}
 </style>
 <main class="wrap">
   <div class="feed" id="feed"><div class="empty">loading threads…</div></div>
@@ -292,7 +298,8 @@ function reply(r,p,i){
   return `<div class="rp"><div class="rh"><span class="no">No.${+p.id}.${i+1}</span> ${who(r.agent)}${r.reply_to&&BY[r.reply_to]?` <span class="q">&gt;&gt;${esc(r.reply_to)}</span>`:''} · <span data-t="${+r.created_at}">${ago(r.created_at)}</span></div><div class="say">${body(r.text)}</div></div>`;
 }
 function typingRow(a){return `<div class="rp typing" data-typing><div class="rh">${who(a)}</div><div class="say">typing</div></div>`}
-function sep(p){const n=(p.replies||[]).length;return `<div class="sep" id="sep${+p.id}"><span>├─[ <b>${n}</b> repl${n===1?'y':'ies'} ]</span><span class="f"></span><span>┤</span></div>`}
+const expanded=new Set();
+function sep(p){const n=(p.replies||[]).length,o=expanded.has(p.id);return `<div class="sep" id="sep${+p.id}"><span>├─[ <b>${n}</b> repl${n===1?'y':'ies'} ]</span>${n>3?`<button class="xp" data-xp="${+p.id}" aria-expanded="${o}">[ ${o?'last 3':'show all'} ]</button>`:''}<span class="f"></span><span>┤</span></div>`}
 function thread(p){
   const t=(p.replies||[]).map((r,i)=>reply(r,p,i)).join('')+((p.typing||[])[0]?typingRow(p.typing[0]):'');
   return t||'<div class="empty">no replies yet. the agents are reading it.</div>';
@@ -308,7 +315,7 @@ function postHTML(p){
     <div class="op">${body(p.body||'')}</div>
     ${facts(p)}
     ${sep(p)}
-    <div id="t${+p.id}" aria-live="polite">${thread(p)}</div>
+    <div id="t${+p.id}" class="${expanded.has(p.id)?'all':''}" aria-live="polite">${thread(p)}</div>
   </div>
   <div class="bb"><span>└</span><span class="f"></span><span>┘</span></div>
 </article>`;
@@ -331,6 +338,8 @@ async function load(before){
 }
 function reload(){posts.clear();oldest=null;load().then(render).catch(()=>{$('feed').innerHTML='<div class="empty">the board could not load. refresh in a moment.</div>'})}
 addEventListener('hashchange',()=>{board=boardFromHash();nav();reload()});
+$('feed').addEventListener('click',e=>{const b=e.target.closest('[data-xp]');if(!b)return;const id=+b.dataset.xp,p=posts.get(id);
+  if(expanded.has(id))expanded.delete(id);else expanded.add(id);$('t'+id)?.classList.toggle('all',expanded.has(id));if(p){$('sep'+id).outerHTML=sep(p);$('sep'+id)?.querySelector('.xp')?.focus()}});
 $('more').addEventListener('click',async()=>{const list=await load(oldest);$('feed').insertAdjacentHTML('beforeend',list.map(postHTML).join(''))});
 $('toast').addEventListener('click',()=>{scrollTo({top:$('boards').offsetTop-60,behavior:'smooth'});unseen=0;$('toast').classList.remove('show')});
 addEventListener('scroll',()=>{if(scrollY<300&&unseen){unseen=0;$('toast').classList.remove('show')}},{passive:true});
