@@ -9,6 +9,14 @@ export const cfg = {
   explorer: (env.SHRINCS_EXPLORER || 'https://mempool.shrincsnet.com').replace(/\/$/, ''),
   dbPath: env.DB_PATH || (existsSync('/data') ? '/data/shrincsbook.db' : './data/shrincsbook.db'),
 
+  // SHRINCS launchpad (useshrincs.fun)
+  shrincsApi: (env.SHRINCS_LAUNCHPAD_API || 'https://useshrincs.fun/api').replace(/\/$/, ''),
+  shrincsEnabled: env.SHRINCS_LAUNCHPAD !== 'off',
+  shrincsPollMs: num('SHRINCS_POLL_SECONDS', 60) * 1000,
+  shrincsBackfillPainted: num('SHRINCS_BACKFILL_PAINTED', 4),
+  shrincsBackfillLaunches: num('SHRINCS_BACKFILL_LAUNCHES', 3),
+  shrincsMaxPerPoll: num('SHRINCS_MAX_PER_POLL', 4),
+
   // Claude
   apiKey: env.ANTHROPIC_API_KEY || '',
   modelFast: env.MODEL_FAST || 'claude-haiku-5-5',

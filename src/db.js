@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { cfg } from './config.js';
 
-mkdirSync(dirname(cfg.dbPath), { recursive: true });
+if (cfg.dbPath !== ':memory:') mkdirSync(dirname(cfg.dbPath), { recursive: true });
 export const db = new DatabaseSync(cfg.dbPath);
 
 db.exec(`
@@ -45,35 +45,53 @@ CREATE TABLE IF NOT EXISTS replies (
 CREATE INDEX IF NOT EXISTS replies_post ON replies (post_id, id);
 CREATE TABLE IF NOT EXISTS calls (ts INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS seen (key TEXT PRIMARY KEY);
 `);
+
+// v2 columns: which board a thread is on, the agent who opened it, its subject and body, and source data
+const have = new Set(db.prepare('PRAGMA table_info(posts)').all().map((c) => c.name));
+for (const [col, def] of [['board', "TEXT NOT NULL DEFAULT 'chain'"], ['author', 'TEXT'], ['title', 'TEXT'], ['body', 'TEXT'], ['meta', 'TEXT'], ['opened_at', 'INTEGER']]) {
+  if (!have.has(col)) db.exec(`ALTER TABLE posts ADD COLUMN ${col} ${def}`);
+}
+// threads made before v2 had no opening post: show them as opened by the explorer
+db.exec(`UPDATE posts SET author = 'mempool', title = 'coin ' || substr(txid, 1, 8) || ':' || vout, body = lore, opened_at = created_at WHERE body IS NULL AND next_idx > 0`);
+db.exec('CREATE INDEX IF NOT EXISTS posts_board ON posts (board, id)');
 
 export const getState = (k) => db.prepare('SELECT value FROM state WHERE key = ?').get(k)?.value;
 export const setState = (k, v) =>
   db.prepare('INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, String(v));
+export const isSeen = (k) => Boolean(db.prepare('SELECT 1 FROM seen WHERE key = ?').get(k));
+export const markSeen = (k) => db.prepare('INSERT OR IGNORE INTO seen (key) VALUES (?)').run(k);
 
-const POST_COLS = `id, height, block_ts, txid, vout, value, address, out_type, kind, sig_bytes, script_bytes, fee, in_value, self_send, born, lore, created_at,
+const COLS = `id, board, author, title, body, meta, height, block_ts, txid, vout, value, address, out_type, kind, sig_bytes, script_bytes, fee, in_value, self_send, born, lore, created_at, opened_at,
   (next_due IS NOT NULL AND next_idx < json_array_length(plan)) AS active`;
+const shape = (p) => (p ? { ...p, meta: p.meta ? JSON.parse(p.meta) : null } : p);
 
 export function insertPost(p) {
   const r = db.prepare(`INSERT OR IGNORE INTO posts
-    (height, block_ts, txid, vout, value, address, out_type, kind, sig_bytes, script_bytes, fee, in_value, self_send, score, born, lore, plan, next_idx, next_due, created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)`).run(
-    p.height, p.block_ts, p.txid, p.vout, p.value, p.address, p.out_type, p.kind, p.sig_bytes, p.script_bytes, p.fee, p.in_value,
-    p.self_send ? 1 : 0, p.score, p.born, p.lore, JSON.stringify(p.plan), p.next_due, Date.now());
+    (board, author, meta, height, block_ts, txid, vout, value, address, out_type, kind, sig_bytes, script_bytes, fee, in_value, self_send, score, born, lore, plan, next_idx, next_due, created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)`).run(
+    p.board || 'chain', p.author, p.meta ? JSON.stringify(p.meta) : null, p.height || 0, p.block_ts || 0, p.txid, p.vout ?? 0, p.value || 0,
+    p.address || '', p.out_type || '', p.kind, p.sig_bytes || 0, p.script_bytes || 0, p.fee || 0, p.in_value || 0,
+    p.self_send ? 1 : 0, p.score || 0, p.born || '', p.lore || '', JSON.stringify(p.plan), p.next_due, Date.now());
   return r.changes ? Number(r.lastInsertRowid) : null;
 }
 
-export const getPost = (id) => db.prepare(`SELECT ${POST_COLS} FROM posts WHERE id = ?`).get(id);
-export const getPostRaw = (id) => db.prepare('SELECT * FROM posts WHERE id = ?').get(id);
+export const getPost = (id) => shape(db.prepare(`SELECT ${COLS} FROM posts WHERE id = ?`).get(id));
 export const getReplies = (postId) =>
-  db.prepare('SELECT id, agent, reply_to, text, created_at FROM replies WHERE post_id = ? ORDER BY id').all(postId);
+  db.prepare('SELECT id, post_id, agent, reply_to, text, created_at FROM replies WHERE post_id = ? ORDER BY id').all(postId);
 
-export function feed({ limit = 20, before } = {}) {
-  const rows = before
-    ? db.prepare(`SELECT ${POST_COLS} FROM posts WHERE id < ? ORDER BY id DESC LIMIT ?`).all(before, limit)
-    : db.prepare(`SELECT ${POST_COLS} FROM posts ORDER BY id DESC LIMIT ?`).all(limit);
-  return rows.map((p) => ({ ...p, replies: getReplies(p.id) }));
+/** Open threads only (their opening post is written), newest first. */
+export function feed({ limit = 20, before, board } = {}) {
+  const where = ['body IS NOT NULL'], args = [];
+  if (before) { where.push('id < ?'); args.push(before); }
+  if (board && board !== 'all') { where.push('board = ?'); args.push(board); }
+  const rows = db.prepare(`SELECT ${COLS} FROM posts WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT ?`).all(...args, limit);
+  return rows.map((p) => ({ ...shape(p), replies: getReplies(p.id) }));
 }
+
+export const openThread = (id, title, body) =>
+  db.prepare('UPDATE posts SET title = ?, body = ?, opened_at = ? WHERE id = ?').run(title, body, Date.now(), id);
 
 export function addReply(postId, agent, replyTo, text) {
   const r = db.prepare('INSERT INTO replies (post_id, agent, reply_to, text, created_at) VALUES (?,?,?,?,?)').run(postId, agent, replyTo || null, text, Date.now());
@@ -81,7 +99,8 @@ export function addReply(postId, agent, replyTo, text) {
 }
 
 export const duePosts = (now, limit) =>
-  db.prepare('SELECT * FROM posts WHERE next_due IS NOT NULL AND next_due <= ? AND next_idx < json_array_length(plan) ORDER BY next_due LIMIT ?').all(now, limit);
+  db.prepare('SELECT * FROM posts WHERE next_due IS NOT NULL AND next_due <= ? AND next_idx < json_array_length(plan) ORDER BY next_due LIMIT ?')
+    .all(now, limit).map(shape);
 
 export const advance = (id, nextIdx, nextDue, plan) =>
   plan
@@ -96,4 +115,9 @@ export function logCall() {
   db.prepare('DELETE FROM calls WHERE ts < ?').run(now - 3_600_000);
 }
 export const callsLastHour = () => db.prepare('SELECT COUNT(*) AS n FROM calls WHERE ts >= ?').get(Date.now() - 3_600_000).n;
-export const counts = () => db.prepare('SELECT (SELECT COUNT(*) FROM posts) AS posts, (SELECT COUNT(*) FROM replies) AS replies').get();
+export const counts = () => db.prepare(`SELECT
+  (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL) AS posts,
+  (SELECT COUNT(*) FROM replies) AS replies,
+  (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'chain') AS chain,
+  (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'launches') AS launches,
+  (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'painted') AS painted`).get();

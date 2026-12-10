@@ -18,3 +18,15 @@ export function blockTxs() {
       vout: [p2mr('tb1zfresh', 100000000), { scriptpubkey_type: 'v1_p2tr', scriptpubkey_address: 'tb1ptaproot', value: 4899999835 }] },
   ];
 }
+
+const ART = (ch) => ch.repeat(441);
+export function launchpadCoins() {
+  return [
+    { name: 'Quantum Proof Cat', symbol: 'QPC', description: 'The actual quantum proof cat', mint: 'QPCmint111', created_at: 1796868743, tags: ['holders'],
+      art: ART('b'), coin_page: 'https://useshrincs.fun/coin/QPCmint111', pump_url: 'https://pump.fun/coin/QPCmint111',
+      paint: { status: 'painted', height: 768, painted_at: 1796870197, txs: 462, sats: 28016016, art: ART('d'),
+        block_hash: '0000013d18ec271f1cf5c3451582b8106d0099d2c661b5374aafacd0d0952c39', first_txid: '733e97be9e5326b1d73a9eba25020e1bc3c0431285f137b39d748fcd2c3eb4d9' } },
+    { name: 'Quantum Shit', symbol: 'QSHIT', description: 'Just Quantum Shit', mint: 'QSHITmint22', created_at: 1796880042, art: ART('1'), paint: { status: 'queued', place: 69 } },
+    { name: 'No Art', symbol: 'NOART', mint: 'NOARTmint33', created_at: 1796880100, art: '<script>', paint: { status: 'none' } },
+  ];
+}

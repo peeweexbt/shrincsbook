@@ -10,16 +10,19 @@ const PUB = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
 
 // who is typing where, so a fresh page load can show it
-const typing = new Map();
+const typing = new Map(), writing = new Map();
 bus.on('typing', (e) => typing.set(e.post_id, e.agent));
 for (const ev of ['reply', 'stopped_typing']) bus.on(ev, (e) => typing.delete(e.post_id ?? e.id));
+bus.on('writing', (e) => writing.set(e.post_id, e));
+bus.on('post', (p) => writing.delete(p.id));
+bus.on('stopped_typing', (e) => writing.delete(e.post_id));
 
 const clients = new Set();
 function broadcast(event, data) {
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const res of clients) res.write(msg);
 }
-for (const ev of ['post', 'reply', 'typing', 'stopped_typing', 'block', 'quiet']) bus.on(ev, (d) => broadcast(ev, d));
+for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet']) bus.on(ev, (d) => broadcast(ev, d));
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20_000);
 
 const json = (res, code, body) => {
@@ -29,7 +32,8 @@ const json = (res, code, body) => {
 const statusBody = () => ({
   mode: live() ? 'live' : 'dry-run', tip: status.tip, processed: status.processed, explorer: cfg.explorer,
   calls_last_hour: store.callsLastHour(), max_calls_per_hour: cfg.maxCallsPerHour, posts_per_block: cfg.postsPerBlock,
-  ...store.counts(), viewers: clients.size, error: status.lastError,
+  ...store.counts(), viewers: clients.size, error: status.lastError, launchpad: status.launchpad,
+  writing: [...writing.values()],
 });
 
 const server = http.createServer(async (req, res) => {
@@ -40,7 +44,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/feed') {
       const limit = Math.min(50, Math.max(1, +url.searchParams.get('limit') || 20));
       const before = +url.searchParams.get('before') || undefined;
-      const posts = store.feed({ limit, before }).map((p) => ({ ...publicPost(p), typing: typing.has(p.id) ? [typing.get(p.id)] : [] }));
+      const board = ['chain', 'launches', 'painted'].includes(url.searchParams.get('board')) ? url.searchParams.get('board') : undefined;
+      const posts = store.feed({ limit, before, board }).map((p) => ({ ...publicPost(p), typing: typing.has(p.id) ? [typing.get(p.id)] : [] }));
       return json(res, 200, { posts, status: statusBody() });
     }
     const m = url.pathname.match(/^\/api\/post\/(\d+)$/);
@@ -57,7 +62,7 @@ const server = http.createServer(async (req, res) => {
     }
     // static files
     let path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
-    if (path === '/' || path.startsWith('/post/')) path = '/index.html';
+    if (path === '/' || /^\/(chain|launches|painted|thread)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);
     if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });
     const body = await readFile(file);

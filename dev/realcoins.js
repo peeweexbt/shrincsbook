@@ -1,0 +1,17 @@
+// Snapshot of a few real useshrincs.fun coins (Dec 10, 2026) for local previews.
+export const REAL = [
+  { name: 'Quantum Proof Cat', symbol: 'QPC', description: 'The actual quantum proof cat', mint: '7qpcCatMint', created_at: 1796868743, tags: ['holders'],
+    coin_page: 'https://useshrincs.fun/', pump_url: 'https://pump.fun/',
+    paint: { status: 'painted', height: 768, painted_at: 1796870197, txs: 462, sats: 28016016, block_hash: '0000013d18ec271f1cf5c3451582b8106d0099d2c661b5374aafacd0d0952c39',
+      art: 'b5333311131111113111131313111333553131111113111111337995311111111111113579bb93111111111111359bbbdb731111111111379bbddddb7311131111379bdd99ddbb97333111159bdddb9ddddb97331111359ddddbddbdb95331111379bdddbbb7bb733311137bbbdddbddbdb53331137bdbddddddddb933331159bddddddddddb73333139bbddddddbbdb95333317bddddddddb97773333139bbbddddddb73333333359bbbddddddb5113333339bbbbbdddbb9313331113bbbbbbdddb97313331111bddbbdbbbb95111111111bbbbbdbbb975111111111' } },
+  { name: 'Quantum Doge', symbol: 'QOGE', description: '', mint: '9qogeDogeMint', created_at: 1796872756, tags: ['holders'],
+    paint: { status: 'painted', height: 789, painted_at: 1796873349, txs: 462, sats: 32823233, block_hash: '000002bc6cbe9325261f78e35c487e211c4db571f0b0876ac5eded7a8d817991',
+      art: '1000000000333333333331357777997ddd97dddddd11599b9973bb913dddddd359711359555113dddddd133535793353513dddddd33399bd97710773dddddd335777b00977995bddddd9775577107999757dddddddddbbb000577735dddddbbbbddb975577315ddddd999bbbb755577557ddddb79999bb953577999bbbbb777799b9557779979bbbb55579db7577779737999953359b97557779935777711159975555577933555555359bb77997555357755bbbbbbb9bb97571113775bdddddb95035575377577bbdddddb7005575777777333333333000000000000' } },
+  { name: 'QOOMER', symbol: 'QOOMER', description: 'A qoomer is an internet slang term and meme used mainly in cryptocurrency circles.', mint: '3qoomerMint', created_at: 1796874272, tags: ['holders'],
+    paint: { status: 'painted', height: 811, painted_at: 1796876861, txs: 462, sats: 34733228, block_hash: '0000030257b5e9048d02814f623416bb1871ee4382e7a813db6707adbe443e0d',
+      art: '000000fdddbbbdd000000000bdddffddddffdddf00000ddfffdddddffffbb0000fdfffdbfffdb9bfdd0000dbdbbbdfffdd00ddf0000dddf00fdffd0000b00000dfd0000bfbf0000b00000dbf0000bffd0000b00000fdf000fbffddffbf000000fdddbbffffb9ddd000000dfdddfddddddd0d0000000bfd75bfbbd000000000000db1113700000000000000bb11515dd0000000000000911533df000000000000051111100000000000000d71115d00000000000000fb379900000000000000000dbbdf0000000000000000dbb00000000000000000dbbbb0000000000' } },
+  { name: 'Quantum Shit', symbol: 'QSHIT', description: 'Just Quantum Shit', mint: 'Az9LhyJwQSg3Q8UiY61ykF4nXDVSQaMkRoNW1D92gacx', created_at: 1796880042, tags: ['holders'],
+    coin_page: 'https://useshrincs.fun/coin/Az9LhyJwQSg3Q8UiY61ykF4nXDVSQaMkRoNW1D92gacx', pump_url: 'https://pump.fun/coin/Az9LhyJwQSg3Q8UiY61ykF4nXDVSQaMkRoNW1D92gacx',
+    art: '0000090000090900000000009gfddd9dfgfbggb0000000gfddggd0f00bb00000000fbffdbd9g90bb00000000bfbb99bffd099000000000000033000000000000000000017530000000000000000135750000000000000035777751000000000000035577557100000000000553b573b731000000000075gg555gg93300000000013bbb55fg5130000000037777353553530000000337777171777531000000013555537555310000000003111111111300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000',
+    paint: { status: 'queued', place: 69 } },
+];

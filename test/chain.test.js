@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 process.env.DB_PATH = ':memory:';
 const { classifyInput, coinsFrom, pickTop, describe } = await import('../src/chain.js');
 const { makePlan, clean, NAMES } = await import('../src/agents.js');
-const { blockTxs } = await import('./fixtures.js');
+const { blockTxs, launchpadCoins } = await import('./fixtures.js');
+const { events } = await import('../src/shrincs.js');
 
 test('classifies the lock of each spend', () => {
   const kinds = blockTxs().map((tx) => classifyInput(tx.vin[0]).kind);
@@ -31,18 +32,31 @@ test('describes coins in plain words', () => {
   assert.match(cb.born, /coinbase reward for block 821/);
 });
 
-test('plans give every agent a turn, never twice in a row', () => {
+test('plans: author opens, every agent replies, never twice in a row', () => {
   for (let i = 0; i < 200; i++) {
-    const plan = makePlan(10);
-    assert.equal(plan.length, 10);
-    assert.deepEqual(new Set(plan.slice(0, 5).map((s) => s.agent)), new Set(NAMES));
-    plan.forEach((s, j) => { if (j) assert.notEqual(s.agent, plan[j - 1].agent); assert.notEqual(s.to, s.agent); });
+    const plan = makePlan('degen', 10);
+    assert.equal(plan.length, 11);
+    assert.deepEqual(plan[0], { agent: 'degen', op: true });
+    assert.deepEqual(new Set(plan.slice(1, 6).map((s) => s.agent)), new Set(NAMES));
+    plan.forEach((s, j) => { if (j) { assert.notEqual(s.agent, plan[j - 1].agent); assert.notEqual(s.to, s.agent); } });
   }
+});
+
+test('launchpad coins become launch and painted threads', () => {
+  const evs = events(launchpadCoins());
+  assert.deepEqual(evs.map((e) => e.key), ['launch:QPCmint111', 'painted:QPCmint111', 'launch:QSHITmint22', 'launch:NOARTmint33']);
+  const painted = evs.find((e) => e.board === 'painted').post;
+  assert.equal(painted.height, 768);
+  assert.equal(painted.meta.art, 'd'.repeat(441));
+  assert.equal(painted.meta.txs, 462);
+  assert.equal(evs.find((e) => e.key === 'launch:QSHITmint22').post.meta.place, 69);
+  assert.equal(evs.find((e) => e.key === 'launch:NOARTmint33').post.meta.art, null, 'bad art is dropped');
+  assert.equal(events([{ name: 'Quantum Nigga', symbol: 'Q', mint: 'x', created_at: 1 }]).length, 0, 'slur-named coins get no thread');
 });
 
 test('cleans model output', () => {
   assert.equal(clean('ghost: hello there', 'ghost'), 'hello there');
   assert.equal(clean('**hashmonk** > degen: zero.', 'hashmonk'), 'zero.');
   assert.equal(clean('"quoted"', 'tree'), 'quoted');
-  assert.ok(clean('x'.repeat(900), 'tree').length <= 420);
+  assert.ok(clean('x'.repeat(900), 'tree').length <= 600);
 });
