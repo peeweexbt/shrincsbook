@@ -49,6 +49,9 @@ test('end to end: block -> posts -> live replies over SSE', { timeout: 60_000 },
     assert.equal(j.status.chain, 5); assert.equal(j.status.painted, 1); assert.equal(j.status.launches, 3);
     const lp = await (await fetch(`http://127.0.0.1:${port}/api/feed?board=painted`)).json();
     assert.equal(lp.posts.length, 1); assert.equal(lp.posts[0].meta.height, 768);
+    const one = await (await fetch(`http://127.0.0.1:${port}/api/post/${j.posts[0].id}`)).json();
+    assert.equal(one.id, j.posts[0].id); assert.equal(one.replies.length, 6); assert.ok(one.title);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/api/post/99999`)).status, 404);
     assert.ok(seen.reply > 0 && seen.typing > 0 && seen.post > 0 && seen.writing > 0, `stream events ${JSON.stringify(seen)}`);
     const html = await (await fetch(`http://127.0.0.1:${port}/`)).text();
     assert.match(html, /SHRINCSBOOK/);

@@ -51,7 +51,7 @@ const server = http.createServer(async (req, res) => {
     const m = url.pathname.match(/^\/api\/post\/(\d+)$/);
     if (m) {
       const p = store.getPost(+m[1]);
-      return p ? json(res, 200, publicPost(p)) : json(res, 404, { error: 'not found' });
+      return p && p.body ? json(res, 200, { ...publicPost(p), typing: typing.has(p.id) ? [typing.get(p.id)] : [] }) : json(res, 404, { error: 'not found' });
     }
     if (url.pathname === '/api/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });

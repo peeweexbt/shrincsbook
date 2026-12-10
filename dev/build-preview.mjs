@@ -59,6 +59,7 @@ const status = () => { const o = open(); return { mode: sampleFn ? 'demo' : 'dry
 window.SB_DEMO = {
   feed: async ({ board, before }) => ({ posts: open().filter((p) => (board === 'all' || !board || p.board === board) && (!before || p.id < before))
     .sort((a, b) => b.id - a.id).slice(0, 20).map(pub), status: status() }),
+  post: async (id) => { const p = st.posts.find((x) => x.id === id && x.body); return p ? pub(p) : null; },
   stream: (on) => { subs.push(on); setTimeout(() => on.hello && on.hello(status()), 30); return {}; },
 };
 async function step(p) {
