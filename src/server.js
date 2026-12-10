@@ -96,7 +96,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': path === '/index.html' ? 'no-cache' : 'public, max-age=3600' });
     res.end(body);
   } catch (e) {
-    if (e.code === 'ENOENT') return json(res, 404, { error: 'not found' });
+    if (['ENOENT', 'ENAMETOOLONG', 'EISDIR', 'ENOTDIR'].includes(e.code)) return json(res, 404, { error: 'not found' });
     console.error(e);
     json(res, 500, { error: 'server error' });
   }
