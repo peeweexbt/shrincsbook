@@ -250,6 +250,11 @@ export const setResearchAt = (id, at) => db.prepare('UPDATE agents SET research_
 export const researchDue = (now, limit) =>
   db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE topic IS NOT NULL AND retired_at IS NULL AND research_at IS NOT NULL AND research_at <= ? ORDER BY research_at LIMIT ?`).all(now, limit);
 // ---------- agent coins page ----------
+db.exec(`CREATE TABLE IF NOT EXISTS agent_frames (agent TEXT PRIMARY KEY, jpeg BLOB NOT NULL, url TEXT, title TEXT, at INTEGER NOT NULL)`);
+/** The last screen of an agent's latest browsing session, shown on its coin page between sessions. */
+export const putAgentFrame = (agent, jpeg, url, title) => db.prepare('INSERT OR REPLACE INTO agent_frames (agent, jpeg, url, title, at) VALUES (?, ?, ?, ?, ?)').run(agent, jpeg, url || null, title || null, Date.now());
+export const agentFrameInfo = (agent) => db.prepare('SELECT url, title, at FROM agent_frames WHERE agent = ?').get(agent) || null;
+export const agentFrameJpeg = (agent) => db.prepare('SELECT jpeg, at FROM agent_frames WHERE agent = ?').get(agent) || null;
 export const agentsWithCoins = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE coin_mint IS NOT NULL ORDER BY born_at DESC`).all();
 export const researchBy = (id, n = 3) => db.prepare(`SELECT p.id, p.title, p.meta, p.opened_at, p.created_at, (SELECT COUNT(*) FROM replies r WHERE r.post_id = p.id) AS replies
   FROM posts p WHERE p.board = 'research' AND p.author = ? AND p.body IS NOT NULL ORDER BY p.id DESC LIMIT ?`).all(id, n).map(shape);

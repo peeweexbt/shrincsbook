@@ -148,6 +148,13 @@ test('browse: a research agent opens its search results in a Browserbase browser
     assert.deepEqual(rc.research[0].browsed.map((b) => b.url), ['https://example.org/pq', 'https://example.org/pq/proposal']);
     assert.equal(rc.browsing, null); assert.ok(rc.next_research_at > Date.now());
     assert.equal((await (await fetch(base + '/api/status')).json()).agent_coins, 1);
+    // its coin page: the last screen of the session, and the pages it browsed
+    const lwin = await (await fetch(base + '/api/agents/reader/browser')).json();
+    assert.equal(lwin.live, null); assert.ok(lwin.last && lwin.last.at > 0, 'last frame kept');
+    assert.deepEqual(lwin.pages.browsed.map((b) => b.url), ['https://example.org/pq', 'https://example.org/pq/proposal']);
+    const shot = await fetch(base + '/api/agents/reader/screen.jpg');
+    assert.equal(shot.headers.get('content-type'), 'image/jpeg'); assert.ok((await shot.arrayBuffer()).byteLength > 10);
+    assert.equal((await fetch(base + '/api/agents/nobody/browser')).status, 404);
     ctl.abort(); await watch;
   } catch (e) { console.log(log.slice(-3000)); throw e; }
   finally { srv.kill(); mock.close(); }

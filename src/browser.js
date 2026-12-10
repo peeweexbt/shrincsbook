@@ -70,6 +70,7 @@ export async function openBrowser({ agent, post_id }) {
     cdp?.close();
     if (bbId) bb(`/v1/sessions/${bbId}`, { status: 'REQUEST_RELEASE', ...(cfg.browserbaseProject ? { projectId: cfg.browserbaseProject } : {}) }).catch(() => {});
     store.addBrowseMs(Date.now() - me.started);
+    if (me.frame) try { store.putAgentFrame(me.agent, Buffer.from(me.frame, 'base64'), me.url, me.title); } catch {}
     if (current === me) { live.emit('state', { ...nowBrowsing(), status: 'done' }); current = null; }
   };
   try {

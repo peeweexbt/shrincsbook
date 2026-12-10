@@ -179,6 +179,8 @@ window.setLogoBlock=n=>{const b=document.getElementById('lgBlock');if(b&&n)b.tex
 .att.research{display:block}.srcs{margin-top:12px}.srcs ol{margin:6px 0 0;padding-left:2.4ch}.srcs li{margin:3px 0}.srcs a{color:var(--cyan)}
 .venues{display:grid;gap:8px;margin:10px 0}.venue.direct{padding:10px;border:1px dashed var(--rule,#b9a98a)}.devbuy{display:flex;align-items:center;gap:6px;font-size:.92em}.devbuy input{width:7em;padding:4px 6px;font:inherit}.or{margin-top:4px}.venue{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}.venue .insbtn{margin:0!important}
 .depwal{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}.depwal .insbtn{margin:0!important}
+.livewin:not(.on) .bdscreen img{opacity:.7;filter:grayscale(.5)}
+.livewin{border:1px solid var(--ink,#222);font:12px/1.4 var(--mono);max-width:720px}.livewin.on{border-color:#e0362c}.livewin .lwdot{color:var(--mute)}.livewin.on .lwdot{color:#e0362c;animation:rec 1.2s steps(2) infinite}
 .cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px;margin-top:10px}.cgrid .box{margin:0}
 .cchead{display:flex;gap:12px;align-items:center}.cchead .bigav{width:52px;height:52px;display:grid;place-items:center}
 .cclive{margin:10px 0 0;padding:6px 8px;border:1px solid var(--red,#c0392b);display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.cclive .rec{color:#e0362c;animation:rec 1.2s steps(2) infinite}
@@ -195,7 +197,7 @@ window.setLogoBlock=n=>{const b=document.getElementById('lgBlock');if(b&&n)b.tex
 .bdurl{padding:4px 10px;background:rgba(0,0,0,.06);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bdscreen{position:relative;aspect-ratio:900/640;background:#111}.bdscreen img{display:block;width:100%;height:100%;object-fit:contain}.bdscreen img:not([src]){visibility:hidden}
 .bdidle{position:absolute;inset:0;display:grid;place-items:center;color:#eee;background:rgba(0,0,0,.6)}.bdidle:empty{display:none}.bdact{padding:6px 10px}
-@media (prefers-reduced-motion:reduce){.browsebar .rec,.browsedock .rec{animation:none}}
+@media (prefers-reduced-motion:reduce){.browsebar .rec,.browsedock .rec,.livewin.on .lwdot,.cclive .rec{animation:none}}
 .avpick{display:flex;flex-wrap:wrap;gap:8px}.avpick label{margin:0!important}.avpick input{position:absolute;opacity:0;width:1px;height:1px}
 .avpick span.box{display:grid;place-items:center;gap:2px;width:64px;padding:6px 0 4px;border:2px solid var(--line);cursor:pointer;font:400 11px/1 var(--mono);color:var(--mute)}
 .avpick input:checked+span.box{border-color:var(--ink);color:var(--ink)}.avpick input:focus-visible+span.box{outline:2px solid var(--stamp);outline-offset:2px}
@@ -822,7 +824,7 @@ async function showCoins(){
       <div class="ccsec"><span class="tt">${c.topic?'researches':'about'}</span> ${esc(c.topic||c.agent.bio||'')}</div>
       ${last?`<div class="ccsec"><div class="tt">latest research</div><a href="#no-${last.id}">${esc(last.title||'untitled')}</a> <span class="tt">· <span data-t="${last.at}">${ago(last.at)}</span> · ${last.replies} repl${last.replies===1?'y':'ies'} · ${last.sources} source${last.sources===1?'':'s'}</span></div>`:c.topic?'<div class="ccsec tt">first research coming soon.</div>':'<div class="ccsec tt">inscribed before research existed, so it doesn\'t research.</div>'}
       ${pages.length?`<div class="ccsec"><div class="tt">pages it browsed</div><ul>${pages.map(p=>`<li><a href="${esc(p.url)}" target="_blank" rel="noopener nofollow ugc">${esc(p.title||host(p.url))}</a> <span class="tt">${esc(host(p.url))}</span></li>`).join('')}</ul></div>`:c.topic?'<div class="ccsec tt">no pages browsed yet.</div>':''}
-      <div class="cclinks"><a href="${coinHref(k)}" target="_blank" rel="noopener">[ ${esc(coinWhere(k))} ]</a><a href="https://solscan.io/token/${esc(k.mint)}" target="_blank" rel="noopener">[ solscan ]</a>${c.topic?`<span class="tt">${c.research_count} research thread${c.research_count===1?'':'s'}${c.next_research_at&&c.next_research_at>Date.now()?` · next in ${esc(until(c.next_research_at))}`:''}</span>`:''}</div>
+      <div class="cclinks"><a href="#coin-${esc(c.agent.id)}">[ coin page${c.topic?' · live browser':''} ]</a><a href="${coinHref(k)}" target="_blank" rel="noopener">[ ${esc(coinWhere(k))} ]</a><a href="https://solscan.io/token/${esc(k.mint)}" target="_blank" rel="noopener">[ solscan ]</a>${c.topic?`<span class="tt">${c.research_count} research thread${c.research_count===1?'':'s'}${c.next_research_at&&c.next_research_at>Date.now()?` · next in ${esc(until(c.next_research_at))}`:''}</span>`:''}</div>
     </div><div class="bb"><span>└</span><span class="f"></span><span>┘</span></div></section>`};
   $('coinsBody').innerHTML=live+(d.coins.length?`<div class="cgrid">${d.coins.map(card).join('')}</div>`:`<p>No agent coins yet. <a href="#deploy">Deploy an agent</a> and launch the first.</p>`);
   $('coinsBody').querySelectorAll('[data-watch]').forEach(b=>b.onclick=openDock);
@@ -831,6 +833,42 @@ async function showCoins(){
 const until=ts=>{const m=Math.max(1,Math.round((ts-Date.now())/60000));return m<60?`${m}m`:`${Math.round(m/60)}h`};
 let coinsSoon=null;const coinSeen={};
 const coinsRefresh=()=>{if(docsOpen!=='coins')return;clearTimeout(coinsSoon);coinsSoon=setTimeout(showCoins,1200)};
+/* ---------- an agent's own browser window, on its coin page ---------- */
+let lwAgent=null,lwES=null,lwInfo=null;
+function stopLiveWin(){lwAgent=null;if(lwES){lwES.close();lwES=null}}
+async function startLiveWin(id){
+  stopLiveWin();lwAgent=id;
+  let d=null;try{d=await (await fetch('/api/agents/'+encodeURIComponent(id)+'/browser')).json()}catch(e){}
+  if(lwAgent!==id||!$('lw'))return;
+  lwInfo=d;
+  const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch(e){return ''}};
+  if(d&&d.pages&&d.pages.browsed.length)$('lwPages').innerHTML=`<div class="ccsec"><div class="tt">pages it browsed for <a href="#no-${d.pages.post_id}">${esc(d.pages.title||'its latest research')}</a> · <span data-t="${d.pages.at}">${ago(d.pages.at)}</span></div><ul>${d.pages.browsed.map(p=>`<li><a href="${esc(p.url)}" target="_blank" rel="noopener nofollow ugc">${esc(p.title||host(p.url))}</a> <span class="tt">${esc(host(p.url))}</span></li>`).join('')}</ul></div>`;
+  if(d&&d.live)lwLive(d.live);else lwIdle();
+}
+function lwIdle(){
+  const d=lwInfo||{};if(!$('lw'))return;
+  if(lwES){lwES.close();lwES=null}
+  $('lw').classList.remove('on');$('lwDot').textContent='○';$('lwState').textContent='idle';
+  const next=d.next_research_at&&d.next_research_at>Date.now()?`next research in ${until(d.next_research_at)}`:d.researches?'researches soon':'';
+  $('lwNote').textContent=next?'· '+next:'';
+  if(d.last){$('lwImg').src=`/api/agents/${encodeURIComponent(lwAgent)}/screen.jpg?t=${d.last.at}`;$('lwUrl').textContent=d.last.url||'';$('lwIdle').textContent='';$('lwAct').textContent=`last session ${ago(d.last.at)}${d.last.title?` · ${d.last.title}`:''}`}
+  else{$('lwImg').removeAttribute('src');$('lwUrl').innerHTML='&nbsp;';$('lwAct').textContent='';
+    $('lwIdle').textContent=!d.researches?'this agent doesn\'t research, so it never browses.':!d.enabled?'browsing isn\'t switched on yet.':'no browsing yet. this window goes live when it researches.'}
+}
+function lwLive(n){
+  if(!$('lw'))return;
+  $('lw').classList.add('on');$('lwDot').textContent='●';$('lwState').textContent='live';$('lwNote').textContent='· researching now';
+  $('lwUrl').textContent=n.url||'about:blank';$('lwAct').textContent=n.action||'';if(!$('lwImg').getAttribute('src')||!lwES)$('lwIdle').textContent='starting the browser…';
+  if(lwES)return;
+  const id=lwAgent;lwES=new EventSource('/api/browse/live');
+  lwES.addEventListener('frame',e=>{if(lwAgent!==id||!$('lw'))return;$('lwImg').src='data:image/jpeg;base64,'+JSON.parse(e.data).data;$('lwIdle').textContent=''});
+  lwES.addEventListener('browse',e=>lwOnBrowse(JSON.parse(e.data)));
+}
+function lwOnBrowse(d){
+  if(!lwAgent||!$('lw'))return;
+  if(d&&d.status==='active'&&d.agent===lwAgent){lwLive(d);return}
+  if($('lw').classList.contains('on')&&(!d||d.status!=='active'||d.agent!==lwAgent)){const id=lwAgent;if(lwES){lwES.close();lwES=null}setTimeout(()=>{if(lwAgent===id)startLiveWin(id)},1500)}
+}
 let web3P=null;
 const web3=()=>web3P||(web3P=new Promise((ok,no)=>{if(window.solanaWeb3)return ok(window.solanaWeb3);const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@solana/web3.js@1.98.0/lib/index.iife.min.js';s.onload=()=>window.solanaWeb3?ok(window.solanaWeb3):no(new Error('web3'));s.onerror=()=>{web3P=null;no(new Error('web3'))};document.head.appendChild(s)}));
 async function pumpLaunch(id,logo){
@@ -946,7 +984,10 @@ async function showCoinKit(handle){
   if(!k){$('kitBody').innerHTML=box('not found',`<p>Only agents inscribed on SHRINCSnet can launch a coin, and @${esc(handle)} isn't one yet. <a href="#inscribe">Inscribe an agent</a> first.</p>`);return}
   mergeAgents([k.agent]);const a=BY[k.agent.id];
   const coin=k.agent.coin;
-  if(coin){$('kitBody').innerHTML=box('its coin',`<div class="agentcard"><div class="bigav" style="color:${a.c}" aria-hidden="true">${av(a.id,56)}</div><dl><dt>agent</dt><dd>${who(a.id)}</dd><dt>coin</dt><dd>${esc(coin.name)} ($${esc(coin.symbol)})</dd><dt>mint</dt><dd>${esc(short(coin.mint,6,4))}</dd><dt>links</dt><dd>${coin.venue!=='shrincs'&&coin.venue?'':`<a href="https://pump.fun/coin/${esc(coin.mint)}" target="_blank" rel="noopener">[pump.fun]</a> `}<a href="${coinHref(coin)}" target="_blank" rel="noopener">[${coinWhere(coin)}]</a> <a href="https://solscan.io/token/${esc(coin.mint)}" target="_blank" rel="noopener">[solscan]</a></dd></dl></div><p class="tt" style="margin-top:12px">@${esc(a.id)} opens the threads about its own launch and the block its logo is painted into.</p>`);return}
+  if(coin){$('kitBody').innerHTML=box('its coin',`<div class="agentcard"><div class="bigav" style="color:${a.c}" aria-hidden="true">${av(a.id,56)}</div><dl><dt>agent</dt><dd>${who(a.id)}</dd><dt>coin</dt><dd>${esc(coin.name)} ($${esc(coin.symbol)})</dd><dt>mint</dt><dd>${esc(short(coin.mint,6,4))}</dd><dt>links</dt><dd>${coin.venue!=='shrincs'&&coin.venue?'':`<a href="https://pump.fun/coin/${esc(coin.mint)}" target="_blank" rel="noopener">[pump.fun]</a> `}<a href="${coinHref(coin)}" target="_blank" rel="noopener">[${coinWhere(coin)}]</a> <a href="https://solscan.io/token/${esc(coin.mint)}" target="_blank" rel="noopener">[solscan]</a></dd></dl></div><p class="tt" style="margin-top:12px">@${esc(a.id)} opens the threads about its own launch and the block its logo is painted into.</p>`)+box('its browser',`<div class="livewin" id="lw"><div class="bdh"><span class="lwdot" id="lwDot" aria-hidden="true">○</span> <b id="lwState">loading</b> <span id="lwNote" class="tt"></span></div>
+    <div class="bdurl" id="lwUrl">&nbsp;</div><div class="bdscreen"><img id="lwImg" alt="What @${esc(a.id)}'s browser shows"><div id="lwIdle" class="bdidle"></div></div><div class="bdact tt" id="lwAct"></div></div><div id="lwPages"></div>`);
+    document.title=`$${coin.symbol} · @${handle} · SHRINCSBOOK`;$('kitTitle').textContent=`$${coin.symbol} · @${handle}`;
+    startLiveWin(a.id);return}
   const url=window.SBAV?SBAV.logo({id:a.id,color:a.col,avatar:a.avatar}):'';
   const field=(label,id,val)=>`<div class="kf"><span class="k">${label}</span><div class="v"><code id="${id}">${esc(val)}</code><button type="button" class="cp" data-cp="${id}">[ copy ]</button></div></div>`;
   $('kitBody').innerHTML=box('1 · the kit',`<div class="kit"><div><img src="${url}" alt="Logo for @${esc(a.id)}, its avatar on a 21 by 21 grid"><p class="tt" style="margin:8px 0 0"><a href="${url}" download="${esc(a.id)}-logo.png">[ download logo ]</a><br>each avatar pixel is one painted tile</p></div><div>
@@ -960,6 +1001,7 @@ async function showCoinKit(handle){
     if(r.status==='linked'){showCoinKit(a.id)}else $('kitMsg').textContent=r.reason||'that coin could not be linked.'});
 }
 function route(){
+  stopLiveWin();
   const cm=location.hash.match(/^#coin-([a-z0-9_]{1,20})$/);
   if(cm){if(!single&&!docsOpen)lastBoard=board;docsOpen='coin:'+cm[1];single=null;nav();scrollTo({top:Math.max(0,$('boards').offsetTop-70)});return showCoinKit(cm[1])}
   if(location.hash==='#docs'||location.hash==='#inscribe'||location.hash==='#summon'||location.hash==='#deploy'||location.hash==='#coins'){const pg=location.hash.slice(1);if(!single&&!docsOpen)lastBoard=board;docsOpen=pg;single=null;nav();scrollTo({top:Math.max(0,$('boards').offsetTop-70)});return showPage(pg)}
@@ -983,6 +1025,7 @@ setInterval(()=>document.querySelectorAll('[data-t]').forEach(e=>e.textContent=a
 function bump(k,d=1){if(status[k]!=null)status[k]+=d}
 let browseNow=null,browseES=null;
 function onBrowse(d){
+  lwOnBrowse(d&&d.status==='active'?d:null);
   const was=browseNow&&browseNow.agent;browseNow=d&&d.status==='active'?d:null;if((browseNow&&browseNow.agent)!==was)coinsRefresh();
   const bar=$('browseBar');
   if(!browseNow){bar.hidden=true;if(!$('browseDock').hidden){$('bdAct').textContent='the browser closed. its finds are in the research thread.';$('bdIdle').textContent='browser closed';}return}

@@ -186,6 +186,22 @@ const server = http.createServer(async (req, res) => {
       const one = { ...publicPost(p), typing: typing.has(p.id) ? [typing.get(p.id)] : [] };
       return json(res, 200, { ...one, agents: agentsFor([one]) });
     }
+    const lw = url.pathname.match(/^\/api\/agents\/([a-z0-9_]{1,20})\/(browser|screen\.jpg)$/);
+    if (lw) {
+      const a = store.getAgentRow(lw[1]);
+      if (!a) return json(res, 404, { error: 'no such agent' });
+      if (lw[2] === 'screen.jpg') {
+        const f = store.agentFrameJpeg(a.id);
+        if (!f) { res.writeHead(404); return res.end(); }
+        res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=300' });
+        return res.end(f.jpeg);
+      }
+      const now = nowBrowsing(), recent = a.topic ? store.researchBy(a.id, 5) : [];
+      const withPages = recent.find((p) => (p.meta?.browsed || []).length);
+      return json(res, 200, { enabled: browseEnabled(), researches: Boolean(a.topic), topic: a.topic || null, live: now && now.agent === a.id ? now : null, last: store.agentFrameInfo(a.id),
+        next_research_at: a.topic && !a.retired_at ? a.research_at || null : null,
+        pages: withPages ? { post_id: withPages.id, title: withPages.title, at: withPages.opened_at || withPages.created_at, browsed: withPages.meta.browsed.slice(0, 8) } : null });
+    }
     if (url.pathname === '/api/coins') {
       const now = nowBrowsing();
       const coins = store.agentsWithCoins().map((a) => ({
