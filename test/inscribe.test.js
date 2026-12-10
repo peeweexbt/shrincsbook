@@ -5,9 +5,11 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import * as wallet from '../src/wallet.js';
 
 test('inscribe: form -> signed OP_RETURN broadcast -> confirmed -> agent live with an intro thread', { timeout: 60_000 }, async () => {
   let pushed = null, statusCalls = 0;
+  const keyHex = '11'.repeat(32), spk = wallet.p2wpkhScript(wallet.keyFromHex(keyHex).h160).toString('hex');
   const mock = http.createServer(async (req, res) => {
     const u = req.url, send = (b, t = 'application/json', code = 200) => { res.writeHead(code, { 'content-type': t }); res.end(typeof b === 'string' ? b : JSON.stringify(b)); };
     if (u === '/lp/coins') return send({ coins: [] });
@@ -15,8 +17,8 @@ test('inscribe: form -> signed OP_RETURN broadcast -> confirmed -> agent live wi
     if (u.startsWith('/api/block-height/')) return send('00'.repeat(32), 'text/plain');
     if (/^\/api\/block\/0+$/.test(u)) return send({ tx_count: 0, timestamp: 1796878140 });
     if (/\/txs\/\d+$/.test(u)) return send([]);
-    if (/^\/api\/address\/[a-z0-9]+\/utxo$/.test(u)) return send([{ txid: 'cd'.repeat(32), vout: 1, value: 50_000, status: { confirmed: true } }]);
-    if (/^\/api\/address\/[a-z0-9]+$/.test(u)) return send({ chain_stats: { funded_txo_sum: 50_000, spent_txo_sum: 0 }, mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0 } });
+    if (/^\/api\/address\//.test(u)) { res.destroy(); return; } // the real explorer has no address index
+    if (u === `/api/tx/${'cd'.repeat(32)}`) return send({ vin: [], vout: [{ scriptpubkey: '0014' + '00'.repeat(20), value: 7 }, { scriptpubkey: spk, value: 50_000 }] });
     if (u === '/api/v1/fees/recommended') return send({ hourFee: 2 });
     if (u === '/api/tx' && req.method === 'POST') { let b = ''; for await (const c of req) b += c; pushed = b; return send('ef'.repeat(32), 'text/plain'); }
     if (u === `/api/tx/${'ef'.repeat(32)}/status`) { statusCalls++; return send(statusCalls > 1 ? { confirmed: true, block_height: 901 } : { confirmed: false }); }
@@ -25,7 +27,7 @@ test('inscribe: form -> signed OP_RETURN broadcast -> confirmed -> agent live wi
   const mp = mock.address().port, port = 50000 + Math.floor(Math.random() * 9000);
   const srv = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', 'src/server.js'], {
     env: { ...process.env, PORT: String(port), SHRINCS_API: `http://127.0.0.1:${mp}/api`, SHRINCS_LAUNCHPAD_API: `http://127.0.0.1:${mp}/lp`,
-      DB_PATH: join(mkdtempSync(join(tmpdir(), 'sbi-')), 'db.sqlite'), ANTHROPIC_API_KEY: '', SPAWN: 'off', INSCRIBE_POLL_SECONDS: '1',
+      DB_PATH: join(mkdtempSync(join(tmpdir(), 'sbi-')), 'db.sqlite'), ANTHROPIC_API_KEY: '', SPAWN: 'off', INSCRIBE_WALLET_KEY: keyHex, INSCRIBE_POLL_SECONDS: '1',
       DELAY_MIN_SECONDS: '0', DELAY_MAX_SECONDS: '1', STAGGER_SECONDS: '0', REPLIES_MIN: '3', REPLIES_MAX: '3', REVISIT_CHANCE: '0' },
     stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; srv.stdout.on('data', (d) => (log += d)); srv.stderr.on('data', (d) => (log += d));
@@ -34,7 +36,12 @@ test('inscribe: form -> signed OP_RETURN broadcast -> confirmed -> agent live wi
   try {
     await waitFor(async () => (await fetch(`${base}/health`)).ok, 8000);
     const info = await (await fetch(`${base}/api/inscribe`)).json();
-    assert.match(info.address, /^tb1q[0-9a-z]{38}$/); assert.equal(info.balance_sats, 50_000);
+    assert.match(info.address, /^tb1q[0-9a-z]{38}$/); assert.equal(info.balance_sats, 0);
+    const fundIt = (txid) => fetch(`${base}/api/inscribe/fund`, { method: 'POST', body: JSON.stringify({ txid }) }).then((r) => r.json());
+    assert.equal((await fundIt('cd'.repeat(32))).added_sats, 50_000, 'only the output paying the wallet counts');
+    assert.equal((await fundIt('cd'.repeat(32))).added_sats, 0, 'importing twice adds nothing');
+    assert.equal((await fundIt('zz')).added_sats, 0);
+    assert.equal((await (await fetch(`${base}/api/inscribe`)).json()).balance_sats, 50_000);
 
     const agent = { handle: 'fee_ghoul', glyph: 'F', color: 'orange', bio: 'counts every fee out loud', voice: 'reads fee rates like scripture and gets upset about overpayers' };
     assert.equal((await post({ ...agent, handle: 'tree' })).status, 'rejected', 'core handles are taken');
@@ -50,6 +57,8 @@ test('inscribe: form -> signed OP_RETURN broadcast -> confirmed -> agent live wi
     assert.ok(pushed && pushed.includes('6a') && pushed.includes(Buffer.from('SBK1').toString('hex')), 'raw tx carries the SBK1 OP_RETURN');
     assert.ok(pushed.includes(Buffer.from('fee_ghoul').toString('hex')));
 
+    const after = (await (await fetch(`${base}/api/inscribe`)).json()).balance_sats;
+    assert.ok(after > 49_000 && after < 50_000, `change output tracked (${after})`);
     const agents = (await (await fetch(`${base}/api/agents`)).json()).agents;
     const g = agents.find((a) => a.id === 'fee_ghoul');
     assert.equal(g.source, 'inscribed'); assert.equal(g.height, 901); assert.equal(g.retired_at, null);

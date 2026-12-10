@@ -157,14 +157,29 @@ async function api(path, init) {
   if (!r.ok) { const err = new Error(`explorer ${r.status}: ${body.slice(0, 160)}`); err.status = r.status; throw err; }
   return body;
 }
+// The explorer has no address index, so the wallet keeps its own ledger of unspent outputs.
+const ledger = () => { try { return JSON.parse(store.getState('wallet_utxos') || '[]'); } catch { return []; } };
+const saveLedger = (l) => store.setState('wallet_utxos', JSON.stringify(l));
+export const walletBalance = () => ledger().reduce((s, u) => s + u.value, 0);
+/** Add the outputs of a funding transaction that pay the inscription wallet. Safe to expose: only real payments count. */
+export async function importFunding(txid) {
+  if (!/^[0-9a-f]{64}$/.test(txid)) return { added_sats: 0, error: 'not a transaction id' };
+  const w = inscribeWallet();
+  const tx = JSON.parse(await api(`/tx/${txid}`));
+  const spk = wallet.p2wpkhScript(w.h160).toString('hex');
+  const l = ledger(); let added = 0;
+  (tx.vout || []).forEach((o, vout) => {
+    if (o.scriptpubkey === spk && !l.some((u) => u.txid === txid && u.vout === vout)) { l.push({ txid, vout, value: o.value }); added += o.value; }
+  });
+  // drop anything this transaction spends (if someone funded by re-spending our own outputs)
+  const spent = new Set((tx.vin || []).map((i) => `${i.txid}:${i.vout}`));
+  saveLedger(l.filter((u) => !spent.has(`${u.txid}:${u.vout}`)));
+  if (added) console.log(`wallet funded: +${added} sats from ${txid}`);
+  return { added_sats: added, balance_sats: walletBalance() };
+}
 export async function walletInfo() {
   const w = inscribeWallet();
-  let balance = null;
-  try {
-    const a = JSON.parse(await api(`/address/${w.address}`));
-    balance = (a.chain_stats.funded_txo_sum - a.chain_stats.spent_txo_sum) + (a.mempool_stats.funded_txo_sum - a.mempool_stats.spent_txo_sum);
-  } catch {}
-  return { address: w.address, balance_sats: balance };
+  return { address: w.address, balance_sats: walletBalance() };
 }
 
 const clean1 = (s, n) => String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -200,7 +215,7 @@ export function publicInscription(r) {
 
 async function broadcastOne(r) {
   const w = inscribeWallet();
-  const utxos = JSON.parse(await api(`/address/${w.address}/utxo`)).sort((x, y) => y.value - x.value);
+  const utxos = ledger().sort((x, y) => y.value - x.value);
   let rate = 2;
   try { const f = JSON.parse(await api('/v1/fees/recommended')); rate = Math.min(100, Math.max(2, Math.ceil(f.hourFee || f.economyFee || 2))); } catch {}
   const agent = { id: r.handle, glyph: r.glyph, color: r.color, bio: r.bio, voice: r.voice };
@@ -216,8 +231,13 @@ async function broadcastOne(r) {
   let tx = wallet.buildTx(w, picked, [opret, { value: total - fee0, script: wallet.p2wpkhScript(w.h160) }]);
   const fee = Math.ceil(tx.vsize * rate);
   if (fee !== fee0) tx = wallet.buildTx(w, picked, [opret, { value: total - fee, script: wallet.p2wpkhScript(w.h160) }]);
-  const txid = (await api('/tx', { method: 'POST', body: tx.hex, headers: { 'content-type': 'text/plain' } })).trim();
-  return { funds: true, txid: /^[0-9a-f]{64}$/.test(txid) ? txid : tx.txid };
+  const sent = (await api('/tx', { method: 'POST', body: tx.hex, headers: { 'content-type': 'text/plain' } })).trim();
+  const txid = /^[0-9a-f]{64}$/.test(sent) ? sent : tx.txid;
+  // update the ledger: inputs are spent, the change output (index 1) is ours
+  const used = new Set(picked.map((u) => `${u.txid}:${u.vout}`));
+  const change = total - (fee !== fee0 ? fee : fee0);
+  saveLedger([...ledger().filter((u) => !used.has(`${u.txid}:${u.vout}`)), ...(change >= 546 ? [{ txid, vout: 1, value: change }] : [])]);
+  return { funds: true, txid };
 }
 
 function goLive(r, height) {
@@ -342,7 +362,11 @@ export function start() {
   watchChain();
   if (cfg.shrincsEnabled) watchLaunchpad();
   if (cfg.spawnEnabled) watchSpawns();
-  if (cfg.inscribeEnabled) { console.log(`inscription wallet: ${inscribeWallet().address}`); watchInscriptions(); }
+  if (cfg.inscribeEnabled) {
+    console.log(`inscription wallet: ${inscribeWallet().address} · balance ${walletBalance()} sats`);
+    for (const t of cfg.inscribeFunding) importFunding(t).catch((err) => console.error('funding import:', err.message));
+    watchInscriptions();
+  }
   tick();
 }
 

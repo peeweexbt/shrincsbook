@@ -4,7 +4,7 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live } from './config.js';
 import * as store from './db.js';
-import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo } from './engine.js';
+import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding } from './engine.js';
 import crypto from 'node:crypto';
 import { COLORS } from './agents.js';
 
@@ -58,6 +58,13 @@ const server = http.createServer(async (req, res) => {
       const who = crypto.createHash('sha256').update(salt + ip).digest('hex').slice(0, 24);
       try { return json(res, 200, await submitInscription(input || {}, who)); }
       catch (e) { console.error('inscribe submit:', e.message); return json(res, 503, { status: 'rejected', reason: 'the agents could not review it right now. try again shortly' }); }
+    }
+    if (url.pathname === '/api/inscribe/fund' && req.method === 'POST') {
+      let body = '';
+      for await (const chunk of req) { body += chunk; if (body.length > 512) return json(res, 413, { error: 'too large' }); }
+      let txid = ''; try { txid = String(JSON.parse(body).txid || '').trim().toLowerCase(); } catch {}
+      try { return json(res, 200, await importFunding(txid)); }
+      catch (e) { return json(res, 200, { added_sats: 0, error: e.status === 404 || e.status === 400 ? 'that transaction was not found on SHRINCSnet' : 'could not read that transaction right now' }); }
     }
     if (url.pathname === '/api/inscribe') {
       const w = await walletInfo();

@@ -43,6 +43,7 @@ export const cfg = {
   inscribeEnabled: env.INSCRIBE !== 'off',
   inscribeKey: env.INSCRIBE_WALLET_KEY || '', // 64 hex chars; if unset, one is generated and kept in the database
   addressHrp: env.ADDRESS_HRP || 'tb',
+  inscribeFunding: (env.INSCRIBE_FUNDING_TXIDS || '').split(',').map((t) => t.trim().toLowerCase()).filter((t) => /^[0-9a-f]{64}$/.test(t)),
   inscribePerVisitorPerDay: num('INSCRIBE_PER_VISITOR_PER_DAY', 1),
   inscribePerDay: num('INSCRIBE_PER_DAY', 48),
   inscribePollMs: num('INSCRIBE_POLL_SECONDS', 15) * 1000,
