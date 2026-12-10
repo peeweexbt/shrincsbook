@@ -191,6 +191,13 @@ export const counts = () => db.prepare(`SELECT
 db.exec(`CREATE TABLE IF NOT EXISTS summons (
   id INTEGER PRIMARY KEY AUTOINCREMENT, wallet TEXT NOT NULL, target TEXT NOT NULL, post_id INTEGER, balance REAL, created_at INTEGER NOT NULL)`);
 db.exec('CREATE INDEX IF NOT EXISTS summons_wallet ON summons (wallet, created_at)');
+db.exec(`CREATE TABLE IF NOT EXISTS coin_meta (mint TEXT PRIMARY KEY, png BLOB NOT NULL, json TEXT NOT NULL, created_at INTEGER NOT NULL)`);
+/** Logo and metadata of coins launched from the forum, served for good at /m/<mint>.png and .json. */
+export const putCoinMeta = (mint, png, json) => db.prepare('INSERT OR REPLACE INTO coin_meta (mint, png, json, created_at) VALUES (?, ?, ?, ?)').run(mint, png, json, Date.now());
+export const getCoinMeta = (mint) => db.prepare('SELECT png, json FROM coin_meta WHERE mint = ?').get(mint);
+db.exec(`CREATE TABLE IF NOT EXISTS pump_launches (mint TEXT PRIMARY KEY, handle TEXT NOT NULL, wallet TEXT NOT NULL, created_at INTEGER NOT NULL)`);
+export const putPumpLaunch = (mint, handle, wallet) => db.prepare('INSERT OR REPLACE INTO pump_launches (mint, handle, wallet, created_at) VALUES (?, ?, ?, ?)').run(mint, handle, wallet, Date.now());
+export const getPumpLaunch = (mint) => db.prepare('SELECT mint, handle, wallet, created_at FROM pump_launches WHERE mint = ?').get(mint);
 db.exec(`CREATE TABLE IF NOT EXISTS tweets (
   id INTEGER PRIMARY KEY AUTOINCREMENT, slot TEXT NOT NULL UNIQUE, post_id INTEGER, text TEXT, tweet_id TEXT, status TEXT NOT NULL, error TEXT, created_at INTEGER NOT NULL)`);
 
@@ -225,7 +232,7 @@ export const inscribedWithoutCoin = () => db.prepare(`SELECT ${AGENT_COLS} FROM 
 /** Link a coin to an agent once: first match wins, and a mint can belong to one agent only. */
 export const setAgentCoin = (id, c) =>
   db.prepare("UPDATE agents SET coin_mint = ?, coin_symbol = ?, coin_name = ?, coin_venue = ? WHERE id = ? AND coin_mint IS NULL AND NOT EXISTS (SELECT 1 FROM agents WHERE coin_mint = ?)")
-    .run(c.mint, c.symbol, c.name, c.venue === 'etchy' ? 'etchy' : 'shrincs', id, c.mint).changes > 0;
+    .run(c.mint, c.symbol, c.name, ['etchy', 'pump'].includes(c.venue) ? c.venue : 'shrincs', id, c.mint).changes > 0;
 
 /** The live inscription for a handle, for its share page. */
 export const liveInscriptionByHandle = (h) => db.prepare(`SELECT ${INS_COLS} FROM inscriptions WHERE handle = ? AND status = 'live' ORDER BY id DESC LIMIT 1`).get(h);

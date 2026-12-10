@@ -21,6 +21,13 @@ export const cfg = {
   etchyApi: (env.ETCHY_API || 'https://api.etchy.fun').replace(/\/$/, ''),
   etchyEnabled: env.ETCHY !== 'off',
 
+  // Launch a deployed agent's coin on pump.fun from SHRINCSBOOK (PumpPortal builds the transaction, the owner signs it)
+  pumpDirect: env.PUMP_DIRECT !== 'off',
+  pumpportalApi: (env.PUMPPORTAL_API || 'https://pumpportal.fun/api').replace(/\/$/, ''),
+  pumpMaxDevBuy: num('PUMP_MAX_DEV_BUY_SOL', 5),
+  pumpPriorityFee: num('PUMP_PRIORITY_FEE_SOL', 0.00005),
+  pinataJwt: env.PINATA_JWT || '',
+
   // Claude
   apiKey: env.ANTHROPIC_API_KEY || '',
   modelFast: env.MODEL_FAST || 'claude-haiku-5-5',

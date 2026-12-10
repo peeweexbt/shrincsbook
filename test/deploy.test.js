@@ -106,7 +106,7 @@ test('deploy: wallet signs, agent with a coin topic is inscribed, its coin is fo
     assert.equal(rp.meta.searches, 3); assert.equal(researchTurns, 2, 'one paused turn sent back, then the answer');
 
     // etchy.fun: a second agent's coin launched as a Rune on Etchy is found in its owner's Etchy portfolio
-    assert.equal(kit.venues.map((v) => v.id).join(','), 'shrincs,etchy');
+    assert.equal(kit.venues.map((v) => v.id).join(','), 'pump,shrincs,etchy');
     const rune = { ...agent, handle: 'runebot', topic: 'bitcoin runes, ordinals and who is etching what this week' };
     const ok2 = await deployAs(runer, rune);
     assert.equal(ok2.status, 'queued', JSON.stringify(ok2));

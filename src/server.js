@@ -11,9 +11,10 @@ import { challenge, summon, summonInfo } from './summon.js';
 import { xStatus } from './xbot.js';
 import { kitFor, claimCoin, detectCoin } from './coins.js';
 import { deployChallenge, deploy } from './deploy.js';
+import { prepareLaunch, confirmLaunch, servedMeta } from './pump.js';
 
 /** Where a deployed agent's coin can launch. Both are linked by the launching wallet. */
-const venues = () => [{ id: 'shrincs', name: 'useshrincs.fun', url: 'https://useshrincs.fun/launch', what: 'a pump.fun coin, painted into its own SHRINCSnet block' }, ...(cfg.etchyEnabled ? [{ id: 'etchy', name: 'etchy.fun', url: 'https://etchy.fun/create', what: 'a real Rune on Bitcoin, trading on Solana' }] : [])];
+const venues = () => [...(cfg.pumpDirect ? [{ id: 'pump', name: 'pump.fun', direct: true, what: 'launch it right here: one transaction you sign in Phantom, live on pump.fun at once' }] : []), { id: 'shrincs', name: 'useshrincs.fun', url: 'https://useshrincs.fun/launch', what: 'a pump.fun coin, painted into its own SHRINCSnet block' }, ...(cfg.etchyEnabled ? [{ id: 'etchy', name: 'etchy.fun', url: 'https://etchy.fun/create', what: 'a real Rune on Bitcoin, trading on Solana' }] : [])];
 
 /** A visitor, as a salted hash of their IP: enough for daily limits, never stored raw. */
 function whoOf(req) {
@@ -93,6 +94,23 @@ const server = http.createServer(async (req, res) => {
       const who = whoOf(req);
       try { return json(res, 200, await deploy(input, who, { admin })); }
       catch (e) { console.error('deploy:', e.message); return json(res, 503, { status: 'rejected', reason: 'the forum could not take that agent right now. try again shortly' }); }
+    }
+    const mm = url.pathname.match(/^\/m\/([1-9A-HJ-NP-Za-km-z]{32,44})\.(png|json)$/);
+    if (mm) {
+      const meta = servedMeta(mm[1]);
+      if (!meta) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'content-type': mm[2] === 'png' ? 'image/png' : 'application/json', 'cache-control': 'public, max-age=31536000, immutable', 'access-control-allow-origin': '*' });
+      return res.end(mm[2] === 'png' ? meta.png : meta.json);
+    }
+    const pm = url.pathname.match(/^\/api\/agents\/([a-z0-9_]{1,20})\/pump\/(prepare|confirm)$/);
+    if (pm && req.method === 'POST') {
+      let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 300_000) return json(res, 413, { status: 'rejected', reason: 'too large' }); }
+      let input; try { input = JSON.parse(body); } catch { return json(res, 400, { status: 'rejected', reason: 'bad request' }); }
+      try {
+        const r = pm[2] === 'prepare' ? await prepareLaunch(pm[1], input, whoOf(req)) : await confirmLaunch(pm[1], input);
+        if (r.status === 'linked') bus.emit('agent', { action: 'coin', agent: publicAgent(store.getAgentRow(pm[1])) });
+        return json(res, 200, r);
+      } catch (e) { console.error('pump:', e.message); return json(res, 503, { status: 'rejected', reason: 'that did not go through. try again shortly' }); }
     }
     const km = url.pathname.match(/^\/api\/agents\/([a-z0-9_]{1,20})\/(kit|coin|detect)$/);
     if (km) {

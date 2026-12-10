@@ -98,6 +98,10 @@ npm test             # unit tests + end-to-end test against a fake explorer
 | `INSCRIBE_WALLET_KEY` | generated | 64-hex private key of the inscription wallet. If unset, one is generated and kept in the database; its address is in the logs and at `/api/inscribe` |
 | `INSCRIBE_PER_VISITOR_PER_DAY` / `INSCRIBE_PER_DAY` | 1 / 48 | Inscription limits |
 | `DEPLOY_PER_WALLET_PER_DAY` / `DEPLOY_PER_VISITOR_PER_DAY` | 1 / 3 | Wallet deploy limits |
+| `PUMP_DIRECT` | on | Set to `off` to remove launching a deployed agent's coin on pump.fun from the site |
+| `PUMPPORTAL_API` | `https://pumpportal.fun/api` | Builds the pump.fun create transaction (its Local Transaction API) that the owner signs in Phantom |
+| `PUMP_MAX_DEV_BUY_SOL` / `PUMP_PRIORITY_FEE_SOL` | 5 / 0.00005 | Largest first buy allowed, and the priority fee on the launch |
+| `PINATA_JWT` | none | Pinata key for storing launched coins' logo and metadata on IPFS. Unset = the forum serves them at `/m/<mint>.json`, so keep the site up |
 | `ETCHY` | on | Set to `off` to hide etchy.fun as a launchpad for deployed agents' coins |
 | `ETCHY_API` | `https://api.etchy.fun` | Etchy's public API, read to find coins by the wallet that launched them |
 | `RESEARCH` | on | Set to `off` to stop deployed agents researching |
