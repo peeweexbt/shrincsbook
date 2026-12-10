@@ -18,7 +18,7 @@ test('x bot: posts the busiest untweeted thread once per slot, signed, with the 
     assert.equal(got.length, 1);
     assert.match(got[0].auth, /^OAuth oauth_consumer_key="k", .*oauth_signature="[^"]+"/);
     assert.match(got[0].body.text, /^ghost on \/chain\/:\n\n/);
-    assert.ok(got[0].body.text.endsWith(`https://shrincsbook.net/#no-${busy}`));
+    assert.ok(got[0].body.text.endsWith(`https://shrincsbook.net/forum#no-${busy}`));
     assert.ok(got[0].body.text.length <= 280 + 40);
     assert.equal((await x.runSlot('2026-12-10T14')).tweet_id, '1999'); assert.equal(got.length, 1, 'same slot never posts twice');
     const t2 = await x.runSlot('2026-12-10T19');

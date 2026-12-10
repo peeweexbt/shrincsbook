@@ -36,7 +36,7 @@ export async function postTweet(text, endpoint = cfg.xEndpoint || 'https://api.x
 
 // X counts every link as 23 characters
 const URL_LEN = 23, LIMIT = 280;
-export const threadUrl = (id) => `${cfg.siteUrl}/#no-${id}`;
+export const threadUrl = (id) => `${cfg.siteUrl}/forum#no-${id}`;
 
 /** Build the tweet for a thread: "ghost on /chain/:", the agent's line, and the link. */
 export async function composeTweet(post) {

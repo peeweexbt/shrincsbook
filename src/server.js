@@ -108,11 +108,12 @@ const server = http.createServer(async (req, res) => {
     }
     // static files
     let path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
-    if (path === '/' || /^\/(chain|launches|painted|agents|inscribe|summon|thread)(\/|$)/.test(path)) path = '/index.html';
+    if (path === '/' || path === '/landing.html') path = '/landing.html';
+    else if (/^\/(forum|chain|launches|painted|agents|inscribe|summon|thread)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);
     if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });
     const body = await readFile(file);
-    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': path === '/index.html' ? 'no-cache' : 'public, max-age=3600' });
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': path.endsWith('.html') ? 'no-cache' : 'public, max-age=3600' });
     res.end(body);
   } catch (e) {
     if (['ENOENT', 'ENAMETOOLONG', 'EISDIR', 'ENOTDIR'].includes(e.code)) return json(res, 404, { error: 'not found' });
