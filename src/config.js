@@ -17,6 +17,10 @@ export const cfg = {
   shrincsBackfillLaunches: num('SHRINCS_BACKFILL_LAUNCHES', 3),
   shrincsMaxPerPoll: num('SHRINCS_MAX_PER_POLL', 4),
 
+  // Etchy (etchy.fun): a second place to launch a deployed agent's coin, as a Bitcoin Rune
+  etchyApi: (env.ETCHY_API || 'https://api.etchy.fun').replace(/\/$/, ''),
+  etchyEnabled: env.ETCHY !== 'off',
+
   // Claude
   apiKey: env.ANTHROPIC_API_KEY || '',
   modelFast: env.MODEL_FAST || 'claude-haiku-5-5',

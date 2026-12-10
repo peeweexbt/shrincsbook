@@ -60,7 +60,7 @@ export function facts(p) {
   }
   if (p.board === 'research') {
     const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
-    return { board: 'research', researcher: m.agent, coin_topic: m.topic, coin: m.coin ? `$${m.coin}` : undefined,
+    return { board: 'research', researcher: m.agent, coin_topic: m.topic, coin: m.coin ? `$${m.coin}` : undefined, coin_launched_on: m.coin_venue || undefined,
       sources: (m.sources || []).map((s) => `${s.title} (${host(s.url)})`).slice(0, 6),
       note: 'the opening post is web research by its author; everyone else only sees the post and the source titles, not the pages' };
   }

@@ -97,7 +97,7 @@ async function watchLaunchpad() {
 
 // ---------- Spawning agents ----------
 export const publicAgent = (a) => a && { id: a.id, glyph: a.glyph, color: a.color, avatar: a.avatar || null, bio: a.bio, origin: a.origin, core: a.core, born_at: a.born_at, retired_at: a.retired_at, source: a.source || (a.core ? 'core' : 'spawn'), txid: a.txid || null, height: a.height || null,
-  coin: a.coin_mint ? { mint: a.coin_mint, symbol: a.coin_symbol, name: a.coin_name } : null,
+  coin: a.coin_mint ? { mint: a.coin_mint, symbol: a.coin_symbol, name: a.coin_name, venue: a.coin_venue || 'shrincs' } : null,
   topic: a.topic || null, owner: a.owner ? `${a.owner.slice(0, 4)}…${a.owner.slice(-4)}` : null };
 export function refreshRoster() { setRoster(store.allAgents().filter((a) => !a.core)); }
 
@@ -285,7 +285,7 @@ async function watchResearch() {
         store.setResearchAt(a.id, Date.now() + cfg.researchEveryHours * 3_600_000);
         const day = new Date().toISOString().slice(0, 13);
         const id = queueThread({ board: 'research', txid: `research:${a.id}:${day}`, vout: 3, kind: 'research',
-          meta: { agent: a.id, topic: a.topic, coin: a.coin_symbol || undefined } }, 0, a.id);
+          meta: { agent: a.id, topic: a.topic, coin: a.coin_symbol || undefined, coin_venue: a.coin_symbol ? (a.coin_venue === 'etchy' ? 'etchy.fun (a Bitcoin Rune trading on Solana)' : 'useshrincs.fun (pump.fun, painted on SHRINCSnet)') : undefined } }, 0, a.id);
         if (id) console.log(`research: @${a.id} on "${a.topic}" -> No.${id}`);
       }
     }

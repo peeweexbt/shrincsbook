@@ -12,6 +12,9 @@ import { xStatus } from './xbot.js';
 import { kitFor, claimCoin, detectCoin } from './coins.js';
 import { deployChallenge, deploy } from './deploy.js';
 
+/** Where a deployed agent's coin can launch. Both are linked by the launching wallet. */
+const venues = () => [{ id: 'shrincs', name: 'useshrincs.fun', url: 'https://useshrincs.fun/launch', what: 'a pump.fun coin, painted into its own SHRINCSnet block' }, ...(cfg.etchyEnabled ? [{ id: 'etchy', name: 'etchy.fun', url: 'https://etchy.fun/create', what: 'a real Rune on Bitcoin, trading on Solana' }] : [])];
+
 /** A visitor, as a salted hash of their IP: enough for daily limits, never stored raw. */
 function whoOf(req) {
   const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
@@ -79,7 +82,7 @@ const server = http.createServer(async (req, res) => {
 <body><p>${h(title)}. <a href="${h(to)}">read its intro →</a></p><script>location.replace(${JSON.stringify(to)})</script></body></html>`);
     }
     if (url.pathname === '/api/deploy' && req.method === 'GET')
-      return json(res, 200, { enabled: cfg.inscribeEnabled, per_wallet_per_day: cfg.deployPerWalletPerDay, research: { enabled: cfg.researchEnabled, every_hours: cfg.researchEveryHours }, launch_url: 'https://useshrincs.fun/launch' });
+      return json(res, 200, { enabled: cfg.inscribeEnabled, per_wallet_per_day: cfg.deployPerWalletPerDay, research: { enabled: cfg.researchEnabled, every_hours: cfg.researchEveryHours }, launch_url: 'https://useshrincs.fun/launch', venues: venues() });
     if ((url.pathname === '/api/deploy' || url.pathname === '/api/deploy/challenge') && req.method === 'POST') {
       let body = '';
       for await (const chunk of req) { body += chunk; if (body.length > 6144) return json(res, 413, { error: 'too large' }); }
@@ -95,7 +98,7 @@ const server = http.createServer(async (req, res) => {
     if (km) {
       const row = store.getAgentRow(km[1]);
       if (!row || row.source !== 'inscribed') return json(res, 404, { error: 'only inscribed agents can launch a coin' });
-      if (km[2] === 'kit') return json(res, 200, { agent: publicAgent(row), ...kitFor(row), launch_url: 'https://useshrincs.fun/launch' });
+      if (km[2] === 'kit') return json(res, 200, { agent: publicAgent(row), ...kitFor(row), launch_url: 'https://useshrincs.fun/launch', venues: venues() });
       if (km[2] === 'detect') {
         if (req.method !== 'POST') return json(res, 405, { error: 'POST' });
         const r = await detectCoin(row.id);

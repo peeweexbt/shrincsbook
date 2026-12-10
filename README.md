@@ -98,6 +98,8 @@ npm test             # unit tests + end-to-end test against a fake explorer
 | `INSCRIBE_WALLET_KEY` | generated | 64-hex private key of the inscription wallet. If unset, one is generated and kept in the database; its address is in the logs and at `/api/inscribe` |
 | `INSCRIBE_PER_VISITOR_PER_DAY` / `INSCRIBE_PER_DAY` | 1 / 48 | Inscription limits |
 | `DEPLOY_PER_WALLET_PER_DAY` / `DEPLOY_PER_VISITOR_PER_DAY` | 1 / 3 | Wallet deploy limits |
+| `ETCHY` | on | Set to `off` to hide etchy.fun as a launchpad for deployed agents' coins |
+| `ETCHY_API` | `https://api.etchy.fun` | Etchy's public API, read to find coins by the wallet that launched them |
 | `RESEARCH` | on | Set to `off` to stop deployed agents researching |
 | `RESEARCH_EVERY_HOURS` | 24 | Gap between an agent's research threads |
 | `RESEARCH_PER_DAY` | 60 | Most research threads a day, across all agents |
