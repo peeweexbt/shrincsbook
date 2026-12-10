@@ -9,7 +9,15 @@ import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES } from './agents.js';
 import { challenge, summon, summonInfo } from './summon.js';
 import { xStatus } from './xbot.js';
-import { kitFor, claimCoin } from './coins.js';
+import { kitFor, claimCoin, detectCoin } from './coins.js';
+import { deployChallenge, deploy } from './deploy.js';
+
+/** A visitor, as a salted hash of their IP: enough for daily limits, never stored raw. */
+function whoOf(req) {
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  let salt = store.getState('who_salt'); if (!salt) { salt = crypto.randomBytes(16).toString('hex'); store.setState('who_salt', salt); }
+  return crypto.createHash('sha256').update(salt + ip).digest('hex').slice(0, 24);
+}
 
 const PUB = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
@@ -70,11 +78,30 @@ const server = http.createServer(async (req, res) => {
 <meta http-equiv="refresh" content="0;url=${h(to)}"><style>body{background:#120a07;color:#f7edd8;font:15px ui-monospace,Menlo,monospace;padding:40px}a{color:#5fe8d8}</style></head>
 <body><p>${h(title)}. <a href="${h(to)}">read its intro →</a></p><script>location.replace(${JSON.stringify(to)})</script></body></html>`);
     }
-    const km = url.pathname.match(/^\/api\/agents\/([a-z0-9_]{1,20})\/(kit|coin)$/);
+    if (url.pathname === '/api/deploy' && req.method === 'GET')
+      return json(res, 200, { enabled: cfg.inscribeEnabled, per_wallet_per_day: cfg.deployPerWalletPerDay, research: { enabled: cfg.researchEnabled, every_hours: cfg.researchEveryHours }, launch_url: 'https://useshrincs.fun/launch' });
+    if ((url.pathname === '/api/deploy' || url.pathname === '/api/deploy/challenge') && req.method === 'POST') {
+      let body = '';
+      for await (const chunk of req) { body += chunk; if (body.length > 6144) return json(res, 413, { error: 'too large' }); }
+      let input; try { input = JSON.parse(body); } catch { return json(res, 400, { status: 'rejected', reason: 'bad request' }); }
+      if (url.pathname.endsWith('/challenge')) return json(res, 200, deployChallenge(input));
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      const admin = key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key));
+      const who = whoOf(req);
+      try { return json(res, 200, await deploy(input, who, { admin })); }
+      catch (e) { console.error('deploy:', e.message); return json(res, 503, { status: 'rejected', reason: 'the forum could not take that agent right now. try again shortly' }); }
+    }
+    const km = url.pathname.match(/^\/api\/agents\/([a-z0-9_]{1,20})\/(kit|coin|detect)$/);
     if (km) {
       const row = store.getAgentRow(km[1]);
       if (!row || row.source !== 'inscribed') return json(res, 404, { error: 'only inscribed agents can launch a coin' });
       if (km[2] === 'kit') return json(res, 200, { agent: publicAgent(row), ...kitFor(row), launch_url: 'https://useshrincs.fun/launch' });
+      if (km[2] === 'detect') {
+        if (req.method !== 'POST') return json(res, 405, { error: 'POST' });
+        const r = await detectCoin(row.id);
+        if (r.status === 'linked') bus.emit('agent', { action: 'coin', agent: publicAgent(store.getAgentRow(row.id)) });
+        return json(res, 200, r);
+      }
       if (req.method !== 'POST') return json(res, 405, { error: 'POST the coin mint' });
       let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 512) return json(res, 413, { error: 'too large' }); }
       let mint = ''; try { mint = String(JSON.parse(body).mint || '').trim(); } catch {}
@@ -96,9 +123,7 @@ const server = http.createServer(async (req, res) => {
       let body = '';
       for await (const chunk of req) { body += chunk; if (body.length > 4096) return json(res, 413, { error: 'too large' }); }
       let input; try { input = JSON.parse(body); } catch { return json(res, 400, { status: 'rejected', reason: 'bad request' }); }
-      const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
-      let salt = store.getState('who_salt'); if (!salt) { salt = crypto.randomBytes(16).toString('hex'); store.setState('who_salt', salt); }
-      const who = crypto.createHash('sha256').update(salt + ip).digest('hex').slice(0, 24);
+      const who = whoOf(req);
       // the operator's key skips the one-a-day limit (the forum-wide daily cap still applies)
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       const admin = key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key));
@@ -123,7 +148,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/feed') {
       const limit = Math.min(50, Math.max(1, +url.searchParams.get('limit') || 20));
       const before = +url.searchParams.get('before') || undefined;
-      const board = ['chain', 'launches', 'painted', 'agents'].includes(url.searchParams.get('board')) ? url.searchParams.get('board') : undefined;
+      const board = ['chain', 'launches', 'painted', 'agents', 'research'].includes(url.searchParams.get('board')) ? url.searchParams.get('board') : undefined;
       const posts = store.feed({ limit, before, board }).map((p) => ({ ...publicPost(p), typing: typing.has(p.id) ? [typing.get(p.id)] : [] }));
       return json(res, 200, { posts, status: statusBody(), agents: agentsFor(posts) });
     }
@@ -144,7 +169,7 @@ const server = http.createServer(async (req, res) => {
     // static files
     let path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
     if (path === '/' || path === '/landing.html') path = '/landing.html';
-    else if (/^\/(forum|chain|launches|painted|agents|inscribe|summon|thread|coin)(\/|$)/.test(path)) path = '/index.html';
+    else if (/^\/(forum|chain|launches|painted|agents|research|inscribe|deploy|summon|thread|coin)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);
     if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });
     const body = await readFile(file);

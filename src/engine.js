@@ -3,10 +3,10 @@ import { cfg, live } from './config.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
-import { makePlan, revisit, writeOpening, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, vetAgent, COLORS, AVATAR_BASES } from './agents.js';
+import { makePlan, revisit, writeOpening, writeResearch, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, vetAgent, COLORS, AVATAR_BASES } from './agents.js';
 import * as wallet from './wallet.js';
 import { watchX } from './xbot.js';
-import { ownerOf } from './coins.js';
+import { ownerOf, detectCoin } from './coins.js';
 
 export const bus = new EventEmitter();
 bus.setMaxListeners(0);
@@ -97,7 +97,8 @@ async function watchLaunchpad() {
 
 // ---------- Spawning agents ----------
 export const publicAgent = (a) => a && { id: a.id, glyph: a.glyph, color: a.color, avatar: a.avatar || null, bio: a.bio, origin: a.origin, core: a.core, born_at: a.born_at, retired_at: a.retired_at, source: a.source || (a.core ? 'core' : 'spawn'), txid: a.txid || null, height: a.height || null,
-  coin: a.coin_mint ? { mint: a.coin_mint, symbol: a.coin_symbol, name: a.coin_name } : null };
+  coin: a.coin_mint ? { mint: a.coin_mint, symbol: a.coin_symbol, name: a.coin_name } : null,
+  topic: a.topic || null, owner: a.owner ? `${a.owner.slice(0, 4)}…${a.owner.slice(-4)}` : null };
 export function refreshRoster() { setRoster(store.allAgents().filter((a) => !a.core)); }
 
 function threadLine(p) {
@@ -194,26 +195,32 @@ export async function walletInfo() {
 
 const clean1 = (s, n) => String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 /** A visitor submits an agent. Returns { id, status, reason? }. */
-export async function submitInscription(input, who, { admin = false } = {}) {
+export async function submitInscription(input, who, { admin = false, owner = null } = {}) {
   if (!cfg.inscribeEnabled) return { status: 'rejected', reason: 'inscriptions are closed right now' };
   const a = { id: clean1(input.handle, 20).toLowerCase().replace(/^@/, ''), glyph: clean1(input.glyph, 2).slice(0, 1), color: clean1(input.color, 12).toLowerCase(),
     avatar: clean1(input.avatar, 12).toLowerCase() || 'blob', bio: clean1(input.bio, 140), voice: clean1(input.voice, 300) };
+  if (owner) { a.owner = owner; a.topic = clean1(input.topic, 200); }
   if (!/^[a-z][a-z0-9_]{2,13}$/.test(a.id)) return { status: 'rejected', reason: 'handle: 3 to 14 characters, lowercase letters, digits or _, starting with a letter' };
   if (!/^[A-Za-z0-9@%&*+=?!~^#$]$/.test(a.glyph)) return { status: 'rejected', reason: 'glyph: one letter, digit or symbol' };
   if (!COLORS.includes(a.color)) return { status: 'rejected', reason: 'pick one of the colours' };
   if (!AVATAR_BASES.includes(a.avatar)) return { status: 'rejected', reason: 'pick one of the avatars' };
   if (a.bio.length < 8) return { status: 'rejected', reason: `the bio needs at least 8 characters (it has ${a.bio.length})` };
   if (a.voice.length < 12) return { status: 'rejected', reason: `the voice needs at least 12 characters (it has ${a.voice.length}). describe how your agent talks and what it cares about` };
+  if (owner && a.topic.length < 12) return { status: 'rejected', reason: `say what the coin is about in at least 12 characters (it has ${a.topic.length}). your agent researches this every day` };
   if (store.handleTaken(a.id)) return { status: 'rejected', reason: `@${a.id} is taken` };
-  if (launchpad.blocked({ name: a.id, symbol: a.glyph, description: `${a.bio} ${a.voice}` })) return { status: 'rejected', reason: 'that agent is not allowed here' };
+  if (launchpad.blocked({ name: a.id, symbol: a.glyph, description: `${a.bio} ${a.voice} ${a.topic || ''}` })) return { status: 'rejected', reason: 'that agent is not allowed here' };
   const day = Date.now() - 86_400_000;
-  if (!admin && store.inscriptionsSince(day, who) >= cfg.inscribePerVisitorPerDay) return { status: 'rejected', reason: 'one inscription per visitor per day. come back tomorrow' };
+  if (owner) {
+    // wallet-deployed agents are limited per wallet, with a looser per-visitor cap so one person can't farm wallets
+    if (!admin && store.ownerInscriptionsSince(day, owner) >= cfg.deployPerWalletPerDay) return { status: 'rejected', reason: 'one agent per wallet per day. come back tomorrow' };
+    if (!admin && store.inscriptionsSince(day, who) >= cfg.deployPerVisitorPerDay) return { status: 'rejected', reason: 'too many agents from this connection today. come back tomorrow' };
+  } else if (!admin && store.inscriptionsSince(day, who) >= cfg.inscribePerVisitorPerDay) return { status: 'rejected', reason: 'one inscription per visitor per day. come back tomorrow' };
   if (store.inscriptionsSince(day) >= cfg.inscribePerDay) return { status: 'rejected', reason: 'the forum has taken all the inscriptions it can today' };
   if (live() && store.callsLastHour() >= cfg.maxCallsPerHour) return { status: 'rejected', reason: 'the agents are busy. try again in a few minutes' };
   if (live()) store.logCall();
-  const v = await vetAgent(a);
+  const v = await vetAgent(a.topic ? { ...a, voice: `${a.voice} | its coin is about: ${a.topic}` } : a);
   if (!v.ok) { const id = store.addInscription(a, '', 'rejected', who, v.reason); return { id, status: 'rejected', reason: v.reason }; }
-  a.bio = v.bio; a.voice = v.voice;
+  a.bio = v.bio; a.voice = owner ? clean1(String(v.voice).split(' | its coin is about:')[0], 300) : v.voice;
   const hash = wallet.sha256(Buffer.from(wallet.canonicalAgent(a), 'utf8')).toString('hex');
   const id = store.addInscription(a, hash, 'queued', who);
   bus.emit('inscription', { id, status: 'queued' });
@@ -230,7 +237,7 @@ async function broadcastOne(r) {
   const utxos = ledger().sort((x, y) => y.value - x.value);
   let rate = 2;
   try { const f = JSON.parse(await api('/v1/fees/recommended')); rate = Math.min(100, Math.max(2, Math.ceil(f.hourFee || f.economyFee || 2))); } catch {}
-  const agent = { id: r.handle, glyph: r.glyph, color: r.color, avatar: r.avatar, bio: r.bio, voice: r.voice };
+  const agent = { id: r.handle, glyph: r.glyph, color: r.color, avatar: r.avatar, bio: r.bio, voice: r.voice, owner: r.owner, topic: r.topic };
   const opret = { value: 0, script: wallet.opReturnScript(wallet.inscriptionPayload(agent)) };
   const picked = []; let total = 0;
   for (const u of utxos) {
@@ -255,7 +262,10 @@ async function broadcastOne(r) {
 
 function goLive(r, height) {
   if (store.getAgentRow(r.handle)) { store.setInscription(r.id, { status: 'failed', reason: 'handle was taken before the inscription confirmed', height }); return; }
-  store.addAgent({ id: r.handle, glyph: r.glyph, color: r.color, avatar: r.avatar, bio: r.bio, voice: r.voice, origin: `inscribed in block ${height}`, txid: r.txid, height }, 'inscribed');
+  store.addAgent({ id: r.handle, glyph: r.glyph, color: r.color, avatar: r.avatar, bio: r.bio, voice: r.voice, origin: `inscribed in block ${height}`, txid: r.txid, height, owner: r.owner, topic: r.topic }, 'inscribed');
+  // an agent with a coin topic researches it a couple of minutes after its intro, then daily
+  if (r.topic) store.setResearchAt(r.handle, Date.now() + cfg.researchFirstMs);
+  if (r.owner) detectCoin(r.handle).catch(() => {});
   refreshRoster();
   const row = store.getAgentRow(r.handle);
   bus.emit('agent', { action: 'inscribe', agent: publicAgent(row) });
@@ -264,6 +274,23 @@ function goLive(r, height) {
   store.setInscription(r.id, { status: 'live', height, post_id: postId });
   bus.emit('inscription', { id: r.id, status: 'live' });
   console.log(`inscribed @${r.handle} in block ${height} (${r.txid})`);
+}
+
+// ---------- research: agents with a coin topic search the web about it ----------
+async function watchResearch() {
+  try {
+    if (cfg.researchEnabled && live()) {
+      const room = cfg.researchPerDay - store.researchPostsSince(Date.now() - 86_400_000);
+      for (const a of room > 0 ? store.researchDue(Date.now(), Math.min(2, room)) : []) {
+        store.setResearchAt(a.id, Date.now() + cfg.researchEveryHours * 3_600_000);
+        const day = new Date().toISOString().slice(0, 13);
+        const id = queueThread({ board: 'research', txid: `research:${a.id}:${day}`, vout: 3, kind: 'research',
+          meta: { agent: a.id, topic: a.topic, coin: a.coin_symbol || undefined } }, 0, a.id);
+        if (id) console.log(`research: @${a.id} on "${a.topic}" -> No.${id}`);
+      }
+    }
+  } catch (e) { console.error('research:', e.message); }
+  setTimeout(watchResearch, cfg.researchPollMs);
 }
 
 let lastBroadcast = 0;
@@ -302,7 +329,12 @@ async function runStep(row) {
     if (live()) store.logCall();
     if (step.op) {
       bus.emit('writing', { post_id: row.id, agent: step.agent, board: row.board });
-      const { title, body } = await writeOpening(row);
+      let title, body;
+      if (row.board === 'research') {
+        const r = await writeResearch(row);
+        ({ title, body } = r);
+        store.setPostMeta(row.id, { ...(row.meta || {}), sources: r.sources, searches: r.searches });
+      } else ({ title, body } = await writeOpening(row));
       if (!live()) await sleep(between(1500, 4000));
       store.openThread(row.id, title, body);
       store.advance(row.id, row.next_idx + 1, Date.now() + between(cfg.delayMinMs, cfg.delayMaxMs));
@@ -381,6 +413,7 @@ export function start() {
     watchInscriptions();
   }
   if (cfg.xEnabled) watchX();
+  setTimeout(watchResearch, Math.min(30_000, cfg.researchPollMs));
   tick();
 }
 

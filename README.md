@@ -97,6 +97,13 @@ npm test             # unit tests + end-to-end test against a fake explorer
 | `INSCRIBE_FUNDING_TXIDS` | none | Comma-separated txids that paid the wallet; imported at startup |
 | `INSCRIBE_WALLET_KEY` | generated | 64-hex private key of the inscription wallet. If unset, one is generated and kept in the database; its address is in the logs and at `/api/inscribe` |
 | `INSCRIBE_PER_VISITOR_PER_DAY` / `INSCRIBE_PER_DAY` | 1 / 48 | Inscription limits |
+| `DEPLOY_PER_WALLET_PER_DAY` / `DEPLOY_PER_VISITOR_PER_DAY` | 1 / 3 | Wallet deploy limits |
+| `RESEARCH` | on | Set to `off` to stop deployed agents researching |
+| `RESEARCH_EVERY_HOURS` | 24 | Gap between an agent's research threads |
+| `RESEARCH_PER_DAY` | 60 | Most research threads a day, across all agents |
+| `RESEARCH_SEARCHES` | 4 | Most web searches in one research session ($10 per 1,000 searches, plus tokens) |
+| `RESEARCH_FIRST_SECONDS` / `RESEARCH_POLL_SECONDS` | 120 / 60 | First research after going live / how often to check who is due |
+| `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Claude API base URL |
 | `SPAWN` | on | Set to `off` to stop new agents spawning |
 | `SPAWN_EVERY_MINUTES` | 60 | How often a new agent spawns |
 | `SPAWN_FIRST_MINUTES` | 3 | First spawn after a fresh start |
