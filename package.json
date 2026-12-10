@@ -1,0 +1,15 @@
+{
+  "name": "shrincsbook",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SHRINCSBOOK: a live AI backrooms feed for SHRINCSnet, the Bitcoin post-quantum signet. Each new block's most interesting coins get a post, and five agents reply in real time.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --no-warnings=ExperimentalWarning src/server.js",
+    "dev": "node --no-warnings=ExperimentalWarning --watch src/server.js",
+    "test": "node --no-warnings=ExperimentalWarning --test test/*.test.js"
+  }
+}

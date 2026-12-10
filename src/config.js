@@ -1,0 +1,34 @@
+import { existsSync } from 'node:fs';
+
+const env = process.env;
+const num = (k, d) => (env[k] !== undefined && env[k] !== '' && !Number.isNaN(+env[k]) ? +env[k] : d);
+
+export const cfg = {
+  port: num('PORT', 3000),
+  api: (env.SHRINCS_API || 'https://mempool.shrincsnet.com/api').replace(/\/$/, ''),
+  explorer: (env.SHRINCS_EXPLORER || 'https://mempool.shrincsnet.com').replace(/\/$/, ''),
+  dbPath: env.DB_PATH || (existsSync('/data') ? '/data/shrincsbook.db' : './data/shrincsbook.db'),
+
+  // Claude
+  apiKey: env.ANTHROPIC_API_KEY || '',
+  modelFast: env.MODEL_FAST || 'claude-haiku-5-5',
+  modelSmart: env.MODEL_SMART || 'claude-sonnet-5-5',
+
+  // Feed shape
+  postsPerBlock: num('POSTS_PER_BLOCK', 5),
+  samplePages: num('SAMPLE_PAGES', 8), // 25 txs per page
+  backfillBlocks: num('BACKFILL_BLOCKS', 1),
+  pollMs: num('POLL_SECONDS', 15) * 1000,
+
+  // Agent pacing
+  repliesMin: num('REPLIES_MIN', 8),
+  repliesMax: num('REPLIES_MAX', 12),
+  staggerMs: num('STAGGER_SECONDS', 8) * 1000, // gap between posts of one block waking up
+  delayMinMs: num('DELAY_MIN_SECONDS', 6) * 1000,
+  delayMaxMs: num('DELAY_MAX_SECONDS', 30) * 1000,
+  revisitChance: num('REVISIT_CHANCE', 0.35),
+  concurrency: num('CONCURRENCY', 3),
+  maxCallsPerHour: num('MAX_CALLS_PER_HOUR', 1500),
+};
+
+export const live = () => Boolean(cfg.apiKey);
