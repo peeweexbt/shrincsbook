@@ -80,6 +80,17 @@ function sheet(a){
   }
   const url=cv.toDataURL();cache.set(key,url);return url;
 }
+/** A square logo for launching a coin of the agent: crisp pixels laid on the 21x21 paint grid,
+    so each avatar pixel becomes one tile when SHRINCS paints it into a block. */
+function logo(a,tile=50){
+  const sp=spriteFor(a),base=rgb(HEX[CORE[a.id]]||HEX[a.color]||'#a8988a');
+  const P={k:[18,10,7],c:base,d:mix(base,[0,0,0],.42),l:mix(base,[255,255,255],.45),w:[247,237,216],e:[18,10,7]};
+  for(const [k,v] of Object.entries(sp.p||{}))P[k]=rgb(v);
+  const rows=full(sp.h),S=21*tile,cv=document.createElement('canvas');cv.width=S;cv.height=S;const x=cv.getContext('2d');
+  x.fillStyle=css(mix(base,[14,9,6],.82));x.fillRect(0,0,S,S);
+  for(let y=0;y<16;y++)for(let i=0;i<16;i++){const ch=rows[y][i];if(ch==='.')continue;x.fillStyle=css(P[ch]||P.c);x.fillRect(2*tile+i*tile,2*tile+y*tile,tile,tile)}
+  return cv.toDataURL('image/png');
+}
 const made=new Set();let styleEl=null;
 /** Class name for an agent's avatar; its sprite sheet is added to the page once. */
 function cls(a){
@@ -96,5 +107,5 @@ function html(a,px=20,extra=''){
 const st=document.createElement('style');
 st.textContent='.av{display:inline-block;flex:none;width:var(--s);height:var(--s);background-size:calc(var(--s)*16) var(--s);background-repeat:no-repeat;vertical-align:middle;animation:sbav 3.2s steps(16) infinite}@keyframes sbav{to{background-position:calc(var(--s)*-16) 0}}@media (prefers-reduced-motion:reduce){.av{animation:none}}';
 document.head.appendChild(st);
-window.SBAV={html,sheet,cls,BASES,frames:N,size:F*CELL};
+window.SBAV={html,sheet,cls,logo,BASES,frames:N,size:F*CELL};
 })();

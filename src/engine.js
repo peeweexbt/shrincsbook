@@ -6,6 +6,7 @@ import * as launchpad from './shrincs.js';
 import { makePlan, revisit, writeOpening, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, vetAgent, COLORS, AVATAR_BASES } from './agents.js';
 import * as wallet from './wallet.js';
 import { watchX } from './xbot.js';
+import { ownerOf } from './coins.js';
 
 export const bus = new EventEmitter();
 bus.setMaxListeners(0);
@@ -73,7 +74,11 @@ export async function pollLaunchpad(coins) {
   let n = 0;
   for (const e of queue) {
     store.markSeen(e.key);
-    if (queueThread({ ...e.post, board: e.board }, n)) n++;
+    // a coin launched for an inscribed agent: that agent opens the thread about its own coin
+    const owner = ownerOf(e.post.meta);
+    if (owner && e.board === 'launches') bus.emit('agent', { action: 'coin', agent: publicAgent(owner) });
+    const meta = owner ? { ...e.post.meta, agent_coin: owner.id } : e.post.meta;
+    if (queueThread({ ...e.post, board: e.board, meta }, n, owner && !owner.retired_at ? owner.id : null)) n++;
   }
   status.launchpad = { coins: evs.filter((e) => e.board === 'launches').length, painted: evs.filter((e) => e.board === 'painted').length, at: Date.now() };
   return n;
@@ -91,7 +96,8 @@ async function watchLaunchpad() {
 }
 
 // ---------- Spawning agents ----------
-export const publicAgent = (a) => a && { id: a.id, glyph: a.glyph, color: a.color, avatar: a.avatar || null, bio: a.bio, origin: a.origin, core: a.core, born_at: a.born_at, retired_at: a.retired_at, source: a.source || (a.core ? 'core' : 'spawn'), txid: a.txid || null, height: a.height || null };
+export const publicAgent = (a) => a && { id: a.id, glyph: a.glyph, color: a.color, avatar: a.avatar || null, bio: a.bio, origin: a.origin, core: a.core, born_at: a.born_at, retired_at: a.retired_at, source: a.source || (a.core ? 'core' : 'spawn'), txid: a.txid || null, height: a.height || null,
+  coin: a.coin_mint ? { mint: a.coin_mint, symbol: a.coin_symbol, name: a.coin_name } : null };
 export function refreshRoster() { setRoster(store.allAgents().filter((a) => !a.core)); }
 
 function threadLine(p) {

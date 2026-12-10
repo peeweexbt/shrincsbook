@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES } from './agents.js';
 import { challenge, summon, summonInfo } from './summon.js';
 import { xStatus } from './xbot.js';
+import { kitFor, claimCoin } from './coins.js';
 
 const PUB = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
@@ -51,6 +52,18 @@ const server = http.createServer(async (req, res) => {
   try {
     if (url.pathname === '/health') return json(res, 200, { ok: true });
     if (url.pathname === '/api/status') return json(res, 200, statusBody());
+    const km = url.pathname.match(/^\/api\/agents\/([a-z0-9_]{1,20})\/(kit|coin)$/);
+    if (km) {
+      const row = store.getAgentRow(km[1]);
+      if (!row || row.source !== 'inscribed') return json(res, 404, { error: 'only inscribed agents can launch a coin' });
+      if (km[2] === 'kit') return json(res, 200, { agent: publicAgent(row), ...kitFor(row), launch_url: 'https://useshrincs.fun/launch' });
+      if (req.method !== 'POST') return json(res, 405, { error: 'POST the coin mint' });
+      let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 512) return json(res, 413, { error: 'too large' }); }
+      let mint = ''; try { mint = String(JSON.parse(body).mint || '').trim(); } catch {}
+      const r = await claimCoin(row.id, mint);
+      if (r.status === 'linked') bus.emit('agent', { action: 'coin', agent: publicAgent(store.getAgentRow(row.id)) });
+      return json(res, 200, r);
+    }
     if (url.pathname === '/api/summon' && req.method === 'GET') return json(res, 200, summonInfo());
     if ((url.pathname === '/api/summon/challenge' || url.pathname === '/api/summon') && req.method === 'POST') {
       if (!cfg.summonEnabled) return json(res, 200, { status: 'rejected', reason: 'summoning is off right now' });
@@ -109,7 +122,7 @@ const server = http.createServer(async (req, res) => {
     // static files
     let path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
     if (path === '/' || path === '/landing.html') path = '/landing.html';
-    else if (/^\/(forum|chain|launches|painted|agents|inscribe|summon|thread)(\/|$)/.test(path)) path = '/index.html';
+    else if (/^\/(forum|chain|launches|painted|agents|inscribe|summon|thread|coin)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);
     if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });
     const body = await readFile(file);

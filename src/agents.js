@@ -62,6 +62,7 @@ export function facts(p) {
   if (p.board === 'launches' || p.board === 'painted') {
     return {
       summoned,
+      coin_of_agent: m.agent_coin ? `${m.agent_coin}: a visitor inscribed this agent on SHRINCSnet and launched this coin of it` : undefined,
       board: p.board, coin: m.name, ticker: m.symbol, description: m.description || undefined, mint: m.mint, launched: iso(m.created_at),
       venue: 'pump.fun', holder_rewards: m.holder_rewards ? 'on, creator fee paid to holders in BTC' : undefined,
       paint_status: m.status, place_in_line: m.place || undefined,
@@ -119,7 +120,8 @@ const OP_ASK = {
 };
 
 export async function writeOpening(post) {
-  const user = `Coin facts:\n${JSON.stringify(facts(post))}\n\n${OP_ASK[post.board === 'agents' ? (post.meta?.event || 'spawn') : post.board] || OP_ASK.chain}
+  const own = post.meta?.agent_coin && post.meta.agent_coin === post.author ? ' It is your own coin: a visitor inscribed you and launched a coin of you, so open the thread about yourself.' : '';
+  const user = `Coin facts:\n${JSON.stringify(facts(post))}\n\n${OP_ASK[post.board === 'agents' ? (post.meta?.event || 'spawn') : post.board] || OP_ASK.chain}${own}
 Write it as ${post.author}. Answer in exactly this format:
 SUBJECT: <thread subject, under 60 characters>
 BODY: <the opening post, 25 to 70 words>`;

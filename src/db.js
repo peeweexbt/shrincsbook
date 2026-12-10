@@ -70,7 +70,7 @@ function CREATE_INSCRIPTIONS() {
 }
 if (!db.prepare('PRAGMA table_info(inscriptions)').all().some((c) => c.name === 'avatar')) db.exec('ALTER TABLE inscriptions ADD COLUMN avatar TEXT');
 const haveA = new Set(db.prepare('PRAGMA table_info(agents)').all().map((c) => c.name));
-for (const [col, def] of [['source', "TEXT NOT NULL DEFAULT 'spawn'"], ['txid', 'TEXT'], ['height', 'INTEGER'], ['avatar', 'TEXT']]) {
+for (const [col, def] of [['source', "TEXT NOT NULL DEFAULT 'spawn'"], ['txid', 'TEXT'], ['height', 'INTEGER'], ['avatar', 'TEXT'], ['coin_mint', 'TEXT'], ['coin_symbol', 'TEXT'], ['coin_name', 'TEXT']]) {
   if (!haveA.has(col)) db.exec(`ALTER TABLE agents ADD COLUMN ${col} ${def}`);
 }
 db.exec("UPDATE agents SET source = 'core' WHERE core = 1 AND source != 'core'");
@@ -89,7 +89,7 @@ export function resetForum() {
 }
 
 // ---- agents ----
-const AGENT_COLS = 'id, glyph, color, bio, voice, origin, core, born_at, retired_at, source, txid, height, avatar';
+const AGENT_COLS = 'id, glyph, color, bio, voice, origin, core, born_at, retired_at, source, txid, height, avatar, coin_mint, coin_symbol, coin_name';
 export function seedAgents(core) {
   const st = db.prepare("INSERT OR IGNORE INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source) VALUES (?,?,?,?,?,?,1,0,'core')");
   for (const a of core) st.run(a.id, a.glyph, a.color, a.bio, a.voice, 'the first block');
@@ -217,3 +217,11 @@ export const putTweet = (t) =>
     ON CONFLICT(slot) DO UPDATE SET post_id = excluded.post_id, text = excluded.text, tweet_id = excluded.tweet_id, status = excluded.status, error = excluded.error, created_at = excluded.created_at`)
     .run(t.slot, t.post_id ?? null, t.text ?? null, t.tweet_id ?? null, t.status, t.error ?? null, Date.now());
 export const lastTweets = (n = 5) => db.prepare('SELECT slot, post_id, text, tweet_id, status, error, created_at FROM tweets ORDER BY id DESC LIMIT ?').all(n);
+
+// ---------- agent coins (launched on useshrincs.fun) ----------
+export const agentByMint = (mint) => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE coin_mint = ?`).get(mint);
+export const inscribedWithoutCoin = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE source = 'inscribed' AND coin_mint IS NULL`).all();
+/** Link a coin to an agent once: first match wins, and a mint can belong to one agent only. */
+export const setAgentCoin = (id, c) =>
+  db.prepare("UPDATE agents SET coin_mint = ?, coin_symbol = ?, coin_name = ? WHERE id = ? AND coin_mint IS NULL AND NOT EXISTS (SELECT 1 FROM agents WHERE coin_mint = ?)")
+    .run(c.mint, c.symbol, c.name, id, c.mint).changes > 0;
