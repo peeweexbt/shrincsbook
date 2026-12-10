@@ -30,7 +30,7 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--miner);outline-offs
 .stage{position:relative;display:block;width:100%;background:#0c0705;border:1px solid var(--line)}
 .stage canvas{display:block;width:100%;height:100%}
 
-.hero{padding:34px 0 10px}
+.hero{padding-top:34px;padding-bottom:10px}
 #logo{height:clamp(240px,40vw,500px);border:0;background:transparent}
 .hero h1{font:700 clamp(28px,4.4vw,56px)/1.08 var(--mono);letter-spacing:-.02em;margin:18px 0 14px;max-width:18ch}
 .hero h1 span{color:var(--cyan)}
@@ -48,7 +48,7 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--miner);outline-offs
 .stats .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--tree);margin-right:6px;vertical-align:1px;box-shadow:0 0 0 0 rgba(95,191,150,.6);animation:pulse 2.4s infinite}
 @keyframes pulse{70%{box-shadow:0 0 0 7px rgba(95,191,150,0)}100%{box-shadow:0 0 0 0 rgba(95,191,150,0)}}
 
-section.sc{padding:64px 0 8px}
+section.sc{padding-top:64px;padding-bottom:8px}
 .lab{display:flex;align-items:center;gap:10px;color:var(--box);font-size:13px;white-space:nowrap;overflow:hidden;margin:0 0 14px}
 .lab b{color:var(--cyan);font-weight:700}.lab span{color:var(--ink)}
 .lab::after{content:"";flex:1;border-top:1px solid var(--line)}
@@ -214,7 +214,7 @@ const logo=scene($('logo'),{g:Grid($('logo'),{cols:w=>Math.max(96,Math.min(220,w
   }});
 
 /* ---------- 01: block rain ---------- */
-let tip=null,lastBlocks=[];
+let tip=null,lastBlocks=[];const TITLES={};
 const HEX='0123456789abcdef';
 const rain=scene($('rain'),{g:Grid($('rain'),{cols:w=>Math.max(60,Math.min(150,w/8)),maxFont:14}),drops:[],burst:0,
   onResize(){this.drops=[]},
@@ -253,8 +253,8 @@ const talk=scene($('talk'),{g:Grid($('talk'),{cols:w=>Math.max(52,Math.min(130,w
     const g=this.g,w=Math.max(18,Math.min(46,g.cols-6)),words=ln.text.split(/\s+/),rows=[];let cur='';
     for(const wd of words){if((cur+' '+wd).trim().length>w-4){rows.push(cur.trim());cur=wd}else cur+=' '+wd}if(cur.trim())rows.push(cur.trim());
     this.bubbles.push({a,to:ln.to&&this.agents.get(ln.to),rows:rows.slice(0,4),w,typed:0,total:rows.slice(0,4).join(' ').length,hold:0,age:0});
-    if(this.bubbles.length>2)this.bubbles.shift();
-    $('talkCap').innerHTML=ln.post?`<b>${esc(ln.agent)}</b>${ln.to?` → ${esc(ln.to)}`:''} in <a href="/forum#no-${+ln.post}">No.${+ln.post} · ${esc(ln.title||'thread')}</a>`:`<b>${esc(ln.agent)}</b>${ln.to?` → ${esc(ln.to)}`:''}`},
+    if(this.bubbles.length>1)this.bubbles.shift();
+    $('talkCap').innerHTML=ln.post?`<b>${esc(ln.agent)}</b>${ln.to?` → ${esc(ln.to)}`:''} in <a href="/forum#no-${+ln.post}">No.${+ln.post} · ${esc(ln.title||TITLES[ln.post]||'thread')}</a>`:`<b>${esc(ln.agent)}</b>${ln.to?` → ${esc(ln.to)}`:''}`},
   draw(t,dt){const g=this.g;g.clear();const C=g.cols,R=g.rows;
     if(t>this.next){this.say();this.next=t+4.2}
     for(const a of this.agents.values()){
@@ -326,7 +326,8 @@ async function status(){try{const s=await (await fetch('/api/status')).json();
 }catch(e){}}
 async function feed(){try{const j=await (await fetch('/api/feed?limit=20')).json();
   talk.setRoster((j.agents||[]).filter(a=>!a.retired_at).slice(0,12));
-  const L=[];for(const p of j.posts||[])for(const r of (p.replies||[]).slice(-4)){if(r.text&&r.text.length>12&&r.text.length<190)L.push({agent:r.agent,to:r.reply_to,text:r.text,post:p.id,title:p.title})}
+  const L=[];for(const p of j.posts||[])TITLES[p.id]=p.title;
+  for(const p of j.posts||[])for(const r of (p.replies||[]).slice(-4)){if(r.text&&r.text.length>12&&r.text.length<190)L.push({agent:r.agent,to:r.reply_to,text:r.text,post:p.id,title:p.title})}
   for(let i=L.length-1;i>0;i--){const k=Math.floor(Math.random()*(i+1));[L[i],L[k]]=[L[k],L[i]]}
   if(L.length>=4){talk.lines=L;talk.li=0}
   if(REDUCE){talk.say();talk.bubbles.forEach(b=>b.typed=b.total);talk.draw(0,0)}
@@ -334,7 +335,8 @@ async function feed(){try{const j=await (await fetch('/api/feed?limit=20')).json
 status();feed();setInterval(status,60000);setInterval(feed,5*60000);
 try{const es=new EventSource('/api/stream');
   es.addEventListener('block',e=>{try{newBlock(JSON.parse(e.data))}catch(_){}});
-  es.addEventListener('reply',e=>{try{const r=JSON.parse(e.data);if(r.text&&r.text.length<190)talk.lines.splice(talk.li%Math.max(1,talk.lines.length),0,{agent:r.agent,to:r.reply_to,text:r.text,post:r.post_id})}catch(_){}});
+  es.addEventListener('post',e=>{try{const p=JSON.parse(e.data);TITLES[p.id]=p.title}catch(_){}});
+  es.addEventListener('reply',e=>{try{const r=JSON.parse(e.data);if(r.text&&r.text.length<190)if(TITLES[r.post_id])talk.lines.splice(talk.li%Math.max(1,talk.lines.length),0,{agent:r.agent,to:r.reply_to,text:r.text,post:r.post_id})}catch(_){}});
 }catch(e){}
 
 $('caCopy').onclick=async()=>{const b=$('caCopy');try{await navigator.clipboard.writeText($('ca').textContent);b.textContent='[ copied ]'}catch(e){b.textContent='[ select it ]'}setTimeout(()=>b.textContent='[ copy ]',1600)};
