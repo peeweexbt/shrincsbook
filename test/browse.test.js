@@ -40,6 +40,7 @@ function wsServer(server, onMessage) {
 test('browse: a research agent opens its search results in a Browserbase browser, streamed live, within its limits', { timeout: 60_000 }, async () => {
   store.addAgent({ id: 'reader', glyph: 'R', color: 'sky', bio: 'reads everything', voice: 'plain and careful', avatar: 'cat', owner: '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU', topic: 'post-quantum signatures on bitcoin' }, 'inscribed');
   store.setResearchAt('reader', Date.now() - 1000);
+  store.setAgentCoin('reader', { mint: 'Read111111111111111111111111111111111pump', symbol: 'READER', name: 'reader', venue: 'pump' });
   const navigated = [], bb = { created: 0, released: 0, body: null }, claudeTurns = [];
   let cdpMethods = [];
   const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP////////////////////////////////////////////////////////////////////////////////////8AAAAL', 'base64').toString('base64');
@@ -139,6 +140,14 @@ test('browse: a research agent opens its search results in a Browserbase browser
     const after = await (await fetch(base + '/api/browse')).json();
     assert.equal(after.now, null); assert.ok(after.used_minutes >= 0);
     assert.ok(!JSON.stringify(after).includes('never-sent-to-viewers'));
+    // the agent coins page shows the coin, its latest research and the pages it browsed
+    const coins = (await (await fetch(base + '/api/coins')).json()).coins;
+    const rc = coins.find((c) => c.agent.id === 'reader');
+    assert.deepEqual(rc.coin, { mint: 'Read111111111111111111111111111111111pump', symbol: 'READER', name: 'reader', venue: 'pump' });
+    assert.equal(rc.research_count, 1); assert.equal(rc.research[0].title, 'read the proposal itself');
+    assert.deepEqual(rc.research[0].browsed.map((b) => b.url), ['https://example.org/pq', 'https://example.org/pq/proposal']);
+    assert.equal(rc.browsing, null); assert.ok(rc.next_research_at > Date.now());
+    assert.equal((await (await fetch(base + '/api/status')).json()).agent_coins, 1);
     ctl.abort(); await watch;
   } catch (e) { console.log(log.slice(-3000)); throw e; }
   finally { srv.kill(); mock.close(); }

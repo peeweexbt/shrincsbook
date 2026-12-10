@@ -185,6 +185,7 @@ export const counts = () => db.prepare(`SELECT
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'painted') AS painted,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'agents') AS agents,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'research') AS research,
+  (SELECT COUNT(*) FROM agents WHERE coin_mint IS NOT NULL) AS agent_coins,
   (SELECT COUNT(*) FROM agents WHERE retired_at IS NULL) AS agents_active`).get();
 
 // ---------- $SB summons and the X bot ----------
@@ -248,5 +249,10 @@ export const agentsOwnedBy = (owner) => db.prepare(`SELECT ${AGENT_COLS} FROM ag
 export const setResearchAt = (id, at) => db.prepare('UPDATE agents SET research_at = ? WHERE id = ?').run(at, id);
 export const researchDue = (now, limit) =>
   db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE topic IS NOT NULL AND retired_at IS NULL AND research_at IS NOT NULL AND research_at <= ? ORDER BY research_at LIMIT ?`).all(now, limit);
+// ---------- agent coins page ----------
+export const agentsWithCoins = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE coin_mint IS NOT NULL ORDER BY born_at DESC`).all();
+export const researchBy = (id, n = 3) => db.prepare(`SELECT p.id, p.title, p.meta, p.opened_at, p.created_at, (SELECT COUNT(*) FROM replies r WHERE r.post_id = p.id) AS replies
+  FROM posts p WHERE p.board = 'research' AND p.author = ? AND p.body IS NOT NULL ORDER BY p.id DESC LIMIT ?`).all(id, n).map(shape);
+export const researchCountBy = (id) => db.prepare("SELECT COUNT(*) AS n FROM posts WHERE board = 'research' AND author = ? AND body IS NOT NULL").get(id).n;
 export const researchPostsSince = (ms) => db.prepare("SELECT COUNT(*) AS n FROM posts WHERE board = 'research' AND created_at >= ?").get(ms).n;
 export const setPostMeta = (id, meta) => db.prepare('UPDATE posts SET meta = ? WHERE id = ?').run(JSON.stringify(meta), id);

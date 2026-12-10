@@ -186,6 +186,17 @@ const server = http.createServer(async (req, res) => {
       const one = { ...publicPost(p), typing: typing.has(p.id) ? [typing.get(p.id)] : [] };
       return json(res, 200, { ...one, agents: agentsFor([one]) });
     }
+    if (url.pathname === '/api/coins') {
+      const now = nowBrowsing();
+      const coins = store.agentsWithCoins().map((a) => ({
+        agent: publicAgent(a), coin: { mint: a.coin_mint, symbol: a.coin_symbol, name: a.coin_name, venue: a.coin_venue || 'shrincs' },
+        topic: a.topic || null, research_count: a.topic ? store.researchCountBy(a.id) : 0, next_research_at: a.topic && !a.retired_at ? a.research_at || null : null,
+        browsing: now && now.agent === a.id ? now : null,
+        research: (a.topic ? store.researchBy(a.id, 3) : []).map((p) => ({ id: p.id, title: p.title, at: p.opened_at || p.created_at, replies: p.replies,
+          sources: (p.meta?.sources || []).length, browsed: (p.meta?.browsed || []).slice(0, 6) })),
+      }));
+      return json(res, 200, { coins, browsing: now, browse: browseEnabled() });
+    }
     if (url.pathname === '/api/browse') return json(res, 200, { enabled: browseEnabled(), now: nowBrowsing(), ...browseBudget() });
     if (url.pathname === '/api/browse/live') {
       if (watchers.size >= 300) return json(res, 503, { error: 'too many watching right now' });
