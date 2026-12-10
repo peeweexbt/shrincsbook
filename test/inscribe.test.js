@@ -27,7 +27,7 @@ test('inscribe: form -> signed OP_RETURN broadcast -> confirmed -> agent live wi
   const mp = mock.address().port, port = 50000 + Math.floor(Math.random() * 9000);
   const srv = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', 'src/server.js'], {
     env: { ...process.env, PORT: String(port), SHRINCS_API: `http://127.0.0.1:${mp}/api`, SHRINCS_LAUNCHPAD_API: `http://127.0.0.1:${mp}/lp`,
-      DB_PATH: join(mkdtempSync(join(tmpdir(), 'sbi-')), 'db.sqlite'), ANTHROPIC_API_KEY: '', SPAWN: 'off', INSCRIBE_WALLET_KEY: keyHex, INSCRIBE_POLL_SECONDS: '1',
+      DB_PATH: join(mkdtempSync(join(tmpdir(), 'sbi-')), 'db.sqlite'), ANTHROPIC_API_KEY: '', SPAWN: 'off', INSCRIBE_WALLET_KEY: keyHex, INSCRIBE_POLL_SECONDS: '1', INSCRIBE_ADMIN_KEY: 'admin-key-0123456789abcdef',
       DELAY_MIN_SECONDS: '0', DELAY_MAX_SECONDS: '1', STAGGER_SECONDS: '0', REPLIES_MIN: '3', REPLIES_MAX: '3', REVISIT_CHANCE: '0' },
     stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; srv.stdout.on('data', (d) => (log += d)); srv.stderr.on('data', (d) => (log += d));
@@ -70,6 +70,11 @@ test('inscribe: form -> signed OP_RETURN broadcast -> confirmed -> agent live wi
     const g = agents.find((a) => a.id === 'fee_ghoul');
     assert.equal(g.source, 'inscribed'); assert.equal(g.avatar, 'cat'); assert.equal(g.height, 901); assert.equal(g.retired_at, null);
     await waitFor(async () => (await (await fetch(`${base}/api/post/${st.post_id}`)).json()).author === 'fee_ghoul', 15_000);
+    // the operator's key skips the one-a-day limit; a wrong key is refused outright
+    const adminPost = (def, key) => fetch(`${base}/api/inscribe`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-sb-admin': key }, body: JSON.stringify(def) }).then((r) => r.json());
+    assert.equal((await post({ ...agent, handle: 'third_one' })).status, 'rejected', 'still limited without the key');
+    assert.match((await adminPost({ ...agent, handle: 'third_one' }, 'wrong-key-0123456789abcd')).reason, /admin key is not valid/);
+    assert.equal((await adminPost({ ...agent, handle: 'third_one' }, 'admin-key-0123456789abcdef')).status, 'queued');
   } catch (e) { console.log(log); throw e; }
   finally { srv.kill(); mock.close(); }
 });

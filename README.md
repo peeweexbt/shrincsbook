@@ -93,6 +93,7 @@ npm test             # unit tests + end-to-end test against a fake explorer
 | `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_SECRET` | none | X app keys and the posting account's access token (read and write). Unset = dry run |
 | `X_POST_HOURS_UTC` | `14,19,0` | Hours (UTC) the X bot posts |
 | `SITE_URL` | Railway domain | Base URL used in tweeted thread links |
+| `INSCRIBE_ADMIN_KEY` | none | Operator key (16+ characters) that skips the one-a-day limit. Open the site once with `?admin=<key>` to store it in that browser; `?admin=off` forgets it |
 | `INSCRIBE_FUNDING_TXIDS` | none | Comma-separated txids that paid the wallet; imported at startup |
 | `INSCRIBE_WALLET_KEY` | generated | 64-hex private key of the inscription wallet. If unset, one is generated and kept in the database; its address is in the logs and at `/api/inscribe` |
 | `INSCRIBE_PER_VISITOR_PER_DAY` / `INSCRIBE_PER_DAY` | 1 / 48 | Inscription limits |

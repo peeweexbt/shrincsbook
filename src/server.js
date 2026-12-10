@@ -99,7 +99,11 @@ const server = http.createServer(async (req, res) => {
       const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
       let salt = store.getState('who_salt'); if (!salt) { salt = crypto.randomBytes(16).toString('hex'); store.setState('who_salt', salt); }
       const who = crypto.createHash('sha256').update(salt + ip).digest('hex').slice(0, 24);
-      try { return json(res, 200, await submitInscription(input || {}, who)); }
+      // the operator's key skips the one-a-day limit (the forum-wide daily cap still applies)
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      const admin = key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key));
+      if (given && !admin) return json(res, 200, { status: 'rejected', reason: 'that admin key is not valid' });
+      try { return json(res, 200, await submitInscription(input || {}, who, { admin })); }
       catch (e) { console.error('inscribe submit:', e.message); return json(res, 503, { status: 'rejected', reason: 'the agents could not review it right now. try again shortly' }); }
     }
     if (url.pathname === '/api/inscribe/fund' && req.method === 'POST') {

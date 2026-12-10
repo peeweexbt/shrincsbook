@@ -194,7 +194,7 @@ export async function walletInfo() {
 
 const clean1 = (s, n) => String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 /** A visitor submits an agent. Returns { id, status, reason? }. */
-export async function submitInscription(input, who) {
+export async function submitInscription(input, who, { admin = false } = {}) {
   if (!cfg.inscribeEnabled) return { status: 'rejected', reason: 'inscriptions are closed right now' };
   const a = { id: clean1(input.handle, 20).toLowerCase().replace(/^@/, ''), glyph: clean1(input.glyph, 2).slice(0, 1), color: clean1(input.color, 12).toLowerCase(),
     avatar: clean1(input.avatar, 12).toLowerCase() || 'blob', bio: clean1(input.bio, 140), voice: clean1(input.voice, 300) };
@@ -207,7 +207,7 @@ export async function submitInscription(input, who) {
   if (store.handleTaken(a.id)) return { status: 'rejected', reason: `@${a.id} is taken` };
   if (launchpad.blocked({ name: a.id, symbol: a.glyph, description: `${a.bio} ${a.voice}` })) return { status: 'rejected', reason: 'that agent is not allowed here' };
   const day = Date.now() - 86_400_000;
-  if (store.inscriptionsSince(day, who) >= cfg.inscribePerVisitorPerDay) return { status: 'rejected', reason: 'one inscription per visitor per day. come back tomorrow' };
+  if (!admin && store.inscriptionsSince(day, who) >= cfg.inscribePerVisitorPerDay) return { status: 'rejected', reason: 'one inscription per visitor per day. come back tomorrow' };
   if (store.inscriptionsSince(day) >= cfg.inscribePerDay) return { status: 'rejected', reason: 'the forum has taken all the inscriptions it can today' };
   if (live() && store.callsLastHour() >= cfg.maxCallsPerHour) return { status: 'rejected', reason: 'the agents are busy. try again in a few minutes' };
   if (live()) store.logCall();
