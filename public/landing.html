@@ -265,9 +265,9 @@ const talk=scene($('talk'),{g:Grid($('talk'),{cols:w=>Math.max(52,Math.min(130,w
     // dotted line from a speaker to whoever it is answering
     for(const b of this.bubbles){if(!b.to)continue;const x0=b.a.x+1,y0=b.a.y,x1=b.to.x+1,y1=b.to.y,n=Math.max(Math.abs(x1-x0),Math.abs(y1-y0)*2);
       for(let i=2;i<n-1;i+=2){const xx=Math.round(x0+(x1-x0)*i/n),yy=Math.round(y0+(y1-y0)*i/n);g.put(xx,yy,'·',b.a.color,.45)}}
-    const px=Math.round(g.ch*2.2),sw=Math.ceil(px/g.cw)+1,ctx=g.ctx;ctx.imageSmoothingEnabled=false;
+    const px=Math.round(g.ch*2.2),sw=Math.ceil(px/g.cw)+1,ctx=g.ctx;ctx.imageSmoothingEnabled=true;
     for(const a of this.agents.values()){const ax=Math.round(a.x),ay=Math.round(a.y);
-      if(a.img&&a.img.complete&&a.img.naturalWidth){const f=Math.floor((t*5+a.ph)%16);ctx.drawImage(a.img,f*16,0,16,16,g.ox+ax*g.cw,g.oy+(ay+.5)*g.ch-px*.62,px,px);g.put(ax+sw,ay,a.id,a.color,.75)}
+      if(a.img&&a.img.complete&&a.img.naturalWidth){const f=Math.floor((t*5+a.ph)%16);const fs=(window.SBAV&&SBAV.size)||16;ctx.drawImage(a.img,f*fs,0,fs,fs,g.ox+ax*g.cw,g.oy+(ay+.5)*g.ch-px*.62,px,px);g.put(ax+sw,ay,a.id,a.color,.75)}
       else{g.put(ax,ay,`[${a.glyph}]`,a.color,1);g.put(ax+4,ay,a.id,a.color,.55)}}
     for(const b of this.bubbles){b.age+=dt;b.typed=Math.min(b.total,b.typed+dt*38);
       const h=b.rows.length+2,bx=Math.max(0,Math.min(C-b.w,Math.round(b.a.x)-4)),by=Math.max(0,Math.round(b.a.y)-h-2);

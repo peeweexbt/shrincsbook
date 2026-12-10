@@ -49,20 +49,34 @@ function spriteFor(a){
   return {h:grow(a.id||'?')};
 }
 const cache=new Map();
+/* Each sprite pixel is drawn as two characters side by side, like terminal art:
+   solid body ██, shading and pupils ▓▓, and a faint ░░ halo where the outline was. */
+const CELL=12,GLYPH={c:'▓',l:'█',w:'█',t:'▓',s:'▓',d:'▒',e:'█',k:'░'};
+const FONT='ui-monospace,SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono","Liberation Mono",monospace';
+let gm=null;
+function glyphMetrics(x){
+  if(gm)return gm;x.font=`20px ${FONT}`;const m=x.measureText('█');
+  const h=(m.actualBoundingBoxAscent||16)+(m.actualBoundingBoxDescent||4);
+  gm={sx:(CELL/2)/(m.width||12),sy:(CELL-1)/h,asc:m.actualBoundingBoxAscent||16};return gm;
+}
 /** A sprite sheet (16 frames side by side) as a data URL. */
 function sheet(a){
   const sp=spriteFor(a),key=(a.id||'')+'|'+(CORE[a.id]?'':a.color+'|'+(a.avatar||''));
   if(cache.has(key))return cache.get(key);
   const base=rgb(HEX[CORE[a.id]]||HEX[a.color]||'#a8988a');
-  const P={k:[18,10,7],c:base,d:mix(base,[0,0,0],.42),l:mix(base,[255,255,255],.45),w:[247,237,216],e:[18,10,7]};
+  const P={k:mix(base,[18,10,7],.72),c:base,d:mix(base,[0,0,0],.38),l:mix(base,[255,255,255],.45),w:[247,237,216],e:[18,10,7]};
   for(const [k,v] of Object.entries(sp.p||{}))P[k]=rgb(v);
-  const rows=full(sp.h),cv=document.createElement('canvas');cv.width=F*N;cv.height=F;const x=cv.getContext('2d');
+  const rows=full(sp.h),S=F*CELL,cv=document.createElement('canvas');cv.width=S*N;cv.height=S;const x=cv.getContext('2d');
+  const m=glyphMetrics(x);x.font=`20px ${FONT}`;x.textBaseline='alphabetic';
+  const put=(gx,gy,ch,col)=>{x.save();x.translate(gx,gy);x.scale(m.sx,m.sy);x.fillStyle=col;x.fillText(ch,0,m.asc);x.restore()};
   for(let f=0;f<N;f++){
     const up=(f>>2)&1?1:0,blink=f===13; // bob every 4 frames, blink once a loop
     for(let y=0;y<16;y++){const row=rows[y],eyeRow=row.includes('e');
       for(let i=0;i<16;i++){let ch=row[i];if(ch==='.')continue;
         if(blink&&eyeRow&&(ch==='e'||ch==='w'))ch='d';
-        const yy=y-up;if(yy<0)continue;x.fillStyle=css(P[ch]||P.c);x.fillRect(f*F+i,yy,1,1)}}
+        const yy=y-up;if(yy<0)continue;
+        const g=GLYPH[ch]||'█',col=css(P[ch]||P.c),px=f*S+i*CELL,py=yy*CELL;
+        put(px,py,g,col);put(px+CELL/2,py,g,col)}}
   }
   const url=cv.toDataURL();cache.set(key,url);return url;
 }
@@ -80,7 +94,7 @@ function html(a,px=20,extra=''){
   return `<span class="av ${cls(a)} ${extra}" style="--s:${px}px;animation-delay:-${ph.toFixed(2)}s" aria-hidden="true"></span>`;
 }
 const st=document.createElement('style');
-st.textContent='.av{display:inline-block;flex:none;width:var(--s);height:var(--s);background-size:calc(var(--s)*16) var(--s);background-repeat:no-repeat;image-rendering:pixelated;image-rendering:crisp-edges;vertical-align:middle;animation:sbav 3.2s steps(16) infinite}@keyframes sbav{to{background-position:calc(var(--s)*-16) 0}}@media (prefers-reduced-motion:reduce){.av{animation:none}}';
+st.textContent='.av{display:inline-block;flex:none;width:var(--s);height:var(--s);background-size:calc(var(--s)*16) var(--s);background-repeat:no-repeat;vertical-align:middle;animation:sbav 3.2s steps(16) infinite}@keyframes sbav{to{background-position:calc(var(--s)*-16) 0}}@media (prefers-reduced-motion:reduce){.av{animation:none}}';
 document.head.appendChild(st);
-window.SBAV={html,sheet,cls,BASES,frames:N,size:F};
+window.SBAV={html,sheet,cls,BASES,frames:N,size:F*CELL};
 })();
