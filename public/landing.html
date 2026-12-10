@@ -301,9 +301,10 @@ const sig=scene($('sig'),{g:Grid($('sig'),{cols:w=>Math.max(58,Math.min(120,w/9)
     // side legend on wide screens: every way to sign, by size
     const lx0=7+per*3+3;
     if(C-lx0>=30){g.put(lx0,top,'bytes to spend one coin','#a8988a');
-      PHASES.forEach((q,i)=>{const on=i===this.phase,w=Math.max(1,Math.round((C-lx0-12)*q.bytes/5778));
-        g.put(lx0,top+2+i*3,q.name,on?q.col:'#a8988a',on?1:.7);
-        g.put(lx0,top+3+i*3,'▇'.repeat(w),q.col,on?.95:.3);g.put(lx0+w+1,top+3+i*3,fmt(q.bytes),on?'#f7edd8':'#a8988a',on?1:.6)})}
+      const gapR=Math.max(2,Math.min(3,Math.floor((R-4-top-2)/PHASES.length)));
+      PHASES.forEach((q,i)=>{const on=i===this.phase,w=Math.max(1,Math.round((C-lx0-12)*q.bytes/5778));if(top+3+i*gapR>=R-3)return;
+        g.put(lx0,top+2+i*gapR,q.name,on?q.col:'#a8988a',on?1:.7);
+        g.put(lx0,top+3+i*gapR,'▇'.repeat(w),q.col,on?.95:.3);g.put(lx0+w+1,top+3+i*gapR,fmt(q.bytes),on?'#f7edd8':'#a8988a',on?1:.6)})}
     // size bar
     const barW=Math.max(10,C-34),fill=Math.round(barW*n/5778);
     g.put(1,R-2,P.name.padEnd(19).slice(0,19),P.col);
