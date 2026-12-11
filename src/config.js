@@ -45,6 +45,8 @@ export const cfg = {
   chatPerDay: num('CHAT_PER_DAY', 80),
   chatSecondChance: num('CHAT_SECOND_CHANCE', 0.3),
   chatDelayMs: num('CHAT_DELAY_SECONDS', 2.5) * 1000,
+  threadRepliesEnabled: env.THREAD_REPLIES !== 'off',
+  threadAnswersPerDay: num('THREAD_ANSWERS_PER_DAY', 400),
 
   // Claude
   apiKey: env.ANTHROPIC_API_KEY || '',

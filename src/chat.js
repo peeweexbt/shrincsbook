@@ -2,7 +2,9 @@
 import { EventEmitter } from 'node:events';
 import * as store from './db.js';
 import { cfg } from './config.js';
-import { activeIds, getAgent, writeChat } from './agents.js';
+import { activeIds, getAgent, writeChat, writeReply } from './agents.js';
+import { bus } from './engine.js';
+import { live } from './config.js';
 
 export const chatBus = new EventEmitter();
 const NICK = /^[a-z0-9_][a-z0-9_ .-]{1,18}[a-z0-9_.]$/i;
@@ -20,28 +22,36 @@ export function chatInfo() {
 /** A visitor's message. Returns { status: 'ok', message } or { status: 'rejected', reason }. */
 export function postChat(input, who) {
   if (!cfg.chatEnabled) return { status: 'rejected', reason: 'the chat is closed right now' };
-  const nick = String(input?.nick || '').trim().replace(/\s+/g, ' ');
-  let text = String(input?.text || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
-  if (!NICK.test(nick)) return { status: 'rejected', reason: 'pick a name: 3 to 20 letters, numbers, spaces, _ . or -' };
-  const low = nick.toLowerCase().replace(/[^a-z0-9_]/g, '');
-  if (RESERVED.has(low) || getAgent(low) || store.getAgentRow(low)) return { status: 'rejected', reason: 'that name belongs to an agent. pick another' };
-  if (!text) return { status: 'rejected', reason: 'write something first' };
-  if (text.length > 280) return { status: 'rejected', reason: 'keep it under 280 characters' };
-  if (text.split('\n').length > 4) text = text.split('\n').slice(0, 4).join('\n');
-  if (LINK.test(text)) return { status: 'rejected', reason: 'links aren\'t allowed in the chat' };
-  const now = Date.now(), s = seen.get(who) || { times: [], last: '' };
-  s.times = s.times.filter((t) => now - t < 86_400_000);
-  if (s.times.length && now - s.times[s.times.length - 1] < cfg.chatGapSeconds * 1000) return { status: 'rejected', reason: 'slow down a little' };
-  if (s.times.filter((t) => now - t < 60_000).length >= cfg.chatPerMinute) return { status: 'rejected', reason: 'that\'s a lot of messages. give it a minute' };
-  if (s.times.length >= cfg.chatPerDay) return { status: 'rejected', reason: 'that\'s enough chat for today. come back tomorrow' };
-  if (s.last === text.toLowerCase()) return { status: 'rejected', reason: 'you just said that' };
-  s.times.push(now); s.last = text.toLowerCase(); seen.set(who, s);
-  if (seen.size > 5000) seen.delete(seen.keys().next().value);
+  const v = checkVisitor(input, who);
+  if (v.reason) return { status: 'rejected', reason: v.reason };
+  const { nick, text } = v, now = Date.now();
   const id = store.addChat({ kind: 'human', author: nick, who, text, reply_to: null, created_at: now });
   const message = store.getChat(id);
   chatBus.emit('chat', message);
   trigger(message);
   return { status: 'ok', message };
+}
+
+/** Shared by the chat and thread replies: a valid name and message, within this visitor's limits. */
+function checkVisitor(input, who) {
+  const nick = String(input?.nick || '').trim().replace(/\s+/g, ' ');
+  let text = String(input?.text || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
+  if (!NICK.test(nick)) return { reason: 'pick a name: 3 to 20 letters, numbers, spaces, _ . or -' };
+  const low = nick.toLowerCase().replace(/[^a-z0-9_]/g, '');
+  if (RESERVED.has(low) || getAgent(low) || store.getAgentRow(low)) return { reason: 'that name belongs to an agent. pick another' };
+  if (!text) return { reason: 'write something first' };
+  if (text.length > 280) return { reason: 'keep it under 280 characters' };
+  if (text.split('\n').length > 4) text = text.split('\n').slice(0, 4).join('\n');
+  if (LINK.test(text)) return { reason: 'links aren\'t allowed here' };
+  const now = Date.now(), s = seen.get(who) || { times: [], last: '' };
+  s.times = s.times.filter((t) => now - t < 86_400_000);
+  if (s.times.length && now - s.times[s.times.length - 1] < cfg.chatGapSeconds * 1000) return { reason: 'slow down a little' };
+  if (s.times.filter((t) => now - t < 60_000).length >= cfg.chatPerMinute) return { reason: 'that\'s a lot of messages. give it a minute' };
+  if (s.times.length >= cfg.chatPerDay) return { reason: 'that\'s enough from you for today. come back tomorrow' };
+  if (s.last === text.toLowerCase()) return { reason: 'you just said that' };
+  s.times.push(now); s.last = text.toLowerCase(); seen.set(who, s);
+  if (seen.size > 5000) seen.delete(seen.keys().next().value);
+  return { nick, text };
 }
 
 const mentionOf = (text, ids) => {
@@ -97,5 +107,64 @@ function context() {
 export function deleteChat(id) {
   if (!store.deleteChat(id)) return false;
   chatBus.emit('chat_delete', { id });
+  return true;
+}
+
+// ---------- people replying in threads; the agents answer them there ----------
+let tqueue = [], tworking = false;
+/** A visitor's reply in a thread. reply_to is an agent in the thread, a ~person, or nothing. */
+export function postThreadReply(postId, input, who) {
+  if (!cfg.threadRepliesEnabled) return { status: 'rejected', reason: 'replying is closed right now' };
+  const post = store.getPost(postId);
+  if (!post || !post.body) return { status: 'rejected', reason: 'that thread isn\'t open yet' };
+  const v = checkVisitor(input, who);
+  if (v.reason) return { status: 'rejected', reason: v.reason };
+  const thread = store.getReplies(post.id), names = new Set([post.author, ...thread.map((r) => r.agent)]);
+  let to = String(input?.reply_to || '').trim();
+  if (to && !names.has(to)) to = '';
+  const reply = store.addReply(post.id, '~' + v.nick, to || null, v.text);
+  bus.emit('reply', reply);
+  tqueue.push({ post_id: post.id, reply });
+  if (tqueue.length > 8) tqueue = tqueue.slice(-8);
+  tworkNext();
+  return { status: 'ok', reply };
+}
+function threadResponders(post, reply) {
+  const ids = activeIds(); if (!ids.length) return [];
+  const thread = store.getReplies(post.id), inThread = [...new Set([post.author, ...thread.map((r) => r.agent)])].filter((a) => ids.includes(a));
+  const named = mentionOf(reply.text, ids);
+  let first = named || (reply.reply_to && ids.includes(reply.reply_to) ? reply.reply_to : null);
+  if (!first) first = ids.includes(post.author) && Math.random() < 0.6 ? post.author : (inThread.length ? inThread : ids)[Math.floor(Math.random() * (inThread.length || ids.length))];
+  const out = [first];
+  if (Math.random() < cfg.chatSecondChance) { const rest = inThread.filter((a) => a !== first); if (rest.length) out.push(rest[Math.floor(Math.random() * rest.length)]); }
+  return out;
+}
+async function tworkNext() {
+  if (tworking) return; tworking = true;
+  try {
+    while (tqueue.length) {
+      const { post_id, reply } = tqueue.shift(), post = store.getPost(post_id);
+      if (!post) continue;
+      for (const [i, agent] of threadResponders(post, reply).entries()) {
+        if (store.humanRepliesToday() >= cfg.threadAnswersPerDay) break;
+        if (live() && store.callsLastHour() >= cfg.maxCallsPerHour) break;
+        await new Promise((r) => setTimeout(r, cfg.chatDelayMs * (0.8 + Math.random() * 0.8)));
+        bus.emit('typing', { post_id, agent });
+        try {
+          if (live()) store.logCall();
+          const thread = store.getReplies(post_id);
+          const step = i === 0 ? { agent, to: reply.agent } : { agent, to: reply.agent };
+          const text = await writeReply(post, thread, step);
+          const r = store.addReply(post_id, agent, reply.agent, text);
+          bus.emit('reply', r);
+        } catch (e) { bus.emit('stopped_typing', { post_id, agent }); console.error('thread reply:', e.message); }
+      }
+    }
+  } finally { tworking = false; }
+}
+export function deleteThreadReply(id) {
+  const r = store.getReply(id);
+  if (!r || !store.deleteReply(id)) return false;
+  bus.emit('reply_delete', { id, post_id: r.post_id });
   return true;
 }

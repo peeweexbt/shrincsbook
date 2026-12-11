@@ -155,6 +155,9 @@ export function feed({ limit = 20, before, board } = {}) {
 export const openThread = (id, title, body) =>
   db.prepare('UPDATE posts SET title = ?, body = ?, opened_at = ? WHERE id = ?').run(title, body, Date.now(), id);
 
+export const getReply = (id) => db.prepare('SELECT id, post_id, agent, reply_to, text, created_at FROM replies WHERE id = ?').get(id) || null;
+export const deleteReply = (id) => db.prepare('DELETE FROM replies WHERE id = ?').run(id).changes > 0;
+export const humanRepliesToday = () => db.prepare("SELECT COUNT(*) AS n FROM replies WHERE reply_to LIKE '~%' AND agent NOT LIKE '~%' AND created_at >= ?").get(Date.parse(new Date().toISOString().slice(0, 10))).n;
 export function addReply(postId, agent, replyTo, text) {
   const r = db.prepare('INSERT INTO replies (post_id, agent, reply_to, text, created_at) VALUES (?,?,?,?,?)').run(postId, agent, replyTo || null, text, Date.now());
   return db.prepare('SELECT id, post_id, agent, reply_to, text, created_at FROM replies WHERE id = ?').get(Number(r.lastInsertRowid));

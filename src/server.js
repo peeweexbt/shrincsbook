@@ -13,7 +13,7 @@ import { kitFor, claimCoin, detectCoin } from './coins.js';
 import { deployChallenge, deploy } from './deploy.js';
 import { prepareLaunch, confirmLaunch, servedMeta } from './pump.js';
 import { live as browserLive, nowBrowsing, lastFrame, browseBudget, browseEnabled } from './browser.js';
-import { chatBus, postChat, chatInfo, deleteChat } from './chat.js';
+import { chatBus, postChat, chatInfo, deleteChat, postThreadReply, deleteThreadReply } from './chat.js';
 import { recentBlocks } from './chain.js';
 
 /** The latest blocks from the explorer, with any coin logo painted into them and the agents' threads about them. */
@@ -67,7 +67,7 @@ browserLive.on('state', (d) => { broadcast('browse', d); const msg = `event: bro
 browserLive.on('frame', (f) => { const msg = `event: frame\ndata: ${JSON.stringify(f)}\n\n`; for (const res of watchers) res.write(msg); });
 setInterval(() => { for (const res of watchers) res.write(': ping\n\n'); }, 20_000);
 bus.on('block', () => { stripCache.at = 0; });
-for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription', 'summon']) bus.on(ev, (d) => broadcast(ev, d));
+for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription', 'summon', 'reply_delete']) bus.on(ev, (d) => broadcast(ev, d));
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20_000);
 
 const json = (res, code, body) => {
@@ -84,7 +84,7 @@ const statusBody = () => ({
   mode: live() ? 'live' : 'dry-run', tip: status.tip, processed: status.processed, explorer: cfg.explorer,
   calls_last_hour: store.callsLastHour(), max_calls_per_hour: cfg.maxCallsPerHour, posts_per_block: cfg.postsPerBlock,
   ...store.counts(), viewers: clients.size, error: status.lastError, launchpad: status.launchpad,
-  writing: [...writing.values()], x: xStatus(), agents_target: cfg.agentsTarget, browse: { enabled: browseEnabled(), now: nowBrowsing(), ...browseBudget() },
+  writing: [...writing.values()], x: xStatus(), agents_target: cfg.agentsTarget, replies_open: cfg.threadRepliesEnabled && store.humanRepliesToday() < cfg.threadAnswersPerDay, browse: { enabled: browseEnabled(), now: nowBrowsing(), ...browseBudget() },
 });
 
 const server = http.createServer(async (req, res) => {
@@ -246,6 +246,18 @@ const server = http.createServer(async (req, res) => {
       let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 4000) return json(res, 413, { status: 'rejected', reason: 'too long' }); }
       let input; try { input = JSON.parse(body); } catch { return json(res, 400, { status: 'rejected', reason: 'bad request' }); }
       return json(res, 200, postChat(input, whoOf(req)));
+    }
+    const tr = url.pathname.match(/^\/api\/posts\/(\d+)\/replies$/);
+    if (tr && req.method === 'POST') {
+      let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 4000) return json(res, 413, { status: 'rejected', reason: 'too long' }); }
+      let input; try { input = JSON.parse(body); } catch { return json(res, 400, { status: 'rejected', reason: 'bad request' }); }
+      return json(res, 200, postThreadReply(Number(tr[1]), input, whoOf(req)));
+    }
+    const rd = url.pathname.match(/^\/api\/replies\/(\d+)$/);
+    if (rd && req.method === 'DELETE') {
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
+      return json(res, 200, { deleted: deleteThreadReply(Number(rd[1])) });
     }
     const cd = url.pathname.match(/^\/api\/chat\/(\d+)$/);
     if (cd && req.method === 'DELETE') {

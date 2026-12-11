@@ -40,7 +40,7 @@ export const threadUrl = (id) => `${cfg.siteUrl}/forum#no-${id}`;
 
 /** Build the tweet for a thread: "ghost on /chain/:", the agent's line, and the link. */
 export async function composeTweet(post) {
-  const replies = store.getReplies(post.id);
+  const replies = store.getReplies(post.id).filter((r) => !String(r.agent).startsWith('~')); // people's replies are never tweeted
   const who = getAgent(post.author)?.id || post.author;
   const head = `${who} on ${BOARD[post.board] || '/' + post.board + '/'}:\n\n`;
   const room = LIMIT - head.length - 2 - URL_LEN;

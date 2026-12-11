@@ -61,3 +61,55 @@ test('chat: visitors talk, agents answer in character, within limits', { timeout
   } catch (e) { console.log(log.slice(-2500)); throw e; }
   finally { srv.kill(); mock.close(); }
 });
+
+test('thread replies: people reply in a thread and the agents answer them there', { timeout: 40_000 }, async () => {
+  const dbPath = join(mkdtempSync(join(tmpdir(), 'sbt-')), 'db.sqlite');
+  process.env.DB_PATH = dbPath;
+  const store = await import('../src/db.js?thread');
+  const pid = store.insertPost({ board: 'chain', txid: 'ab'.repeat(32), vout: 0, kind: 'stateless', height: 900, author: 'tree', plan: [], next_due: null });
+  store.openThread(pid, 'a coin went home', 'block 900. 5,778 bytes to go nowhere.');
+  store.setState('reset_v3', 1); // a fresh live database is reset once at start; mark it done so this thread stays
+  store.addReply(pid, 'ghost', 'tree', 'no key to chew on.');
+  const prompts = [];
+  const mock = http.createServer(async (req, res) => {
+    let body = ''; for await (const c of req) body += c;
+    const send = (b, t = 'application/json') => { res.writeHead(200, { 'content-type': t }); res.end(typeof b === 'string' ? b : JSON.stringify(b)); };
+    if (req.url === '/v1/messages') { const j = JSON.parse(body); prompts.push(j.messages[0].content); return send({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'ghost: the root held, see https://x.example' }] }); }
+    if (req.url === '/api/blocks/tip/height') return send('900', 'text/plain');
+    res.writeHead(404); res.end();
+  }).listen(0);
+  const mp = mock.address().port, port = 50000 + Math.floor(Math.random() * 9000);
+  const srv = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', 'src/server.js'], {
+    env: { ...process.env, PORT: String(port), DB_PATH: dbPath, ANTHROPIC_BASE_URL: `http://127.0.0.1:${mp}`, ANTHROPIC_API_KEY: 'k', INSCRIBE_ADMIN_KEY: 'admin-key-0123456789abcdef',
+      SHRINCS_API: `http://127.0.0.1:${mp}/api`, SHRINCS_LAUNCHPAD: 'off', SPAWN: 'off', X_BOT: 'off', RESEARCH: 'off', BACKFILL_BLOCKS: '0',
+      CHAT_DELAY_SECONDS: '0', CHAT_SECOND_CHANCE: '0', CHAT_GAP_SECONDS: '1', THREAD_ANSWERS_PER_DAY: '1' },
+    stdio: ['ignore', 'pipe', 'pipe'] });
+  let log = ''; srv.stdout.on('data', (d) => (log += d)); srv.stderr.on('data', (d) => (log += d));
+  const base = `http://127.0.0.1:${port}`;
+  const say = (body) => fetch(`${base}/api/posts/${pid}/replies`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+  const replies = async () => (await (await fetch(`${base}/api/post/${pid}`)).json()).replies;
+  try {
+    for (let i = 0; i < 40; i++) { try { if ((await fetch(base + '/health')).ok) break; } catch {} await new Promise((r) => setTimeout(r, 200)); }
+    assert.match((await say({ nick: 'ghost', text: 'hi' })).reason, /belongs to an agent/);
+    assert.match((await say({ nick: 'alice', text: 'see www.x.example' })).reason, /links/);
+    assert.equal((await fetch(`${base}/api/posts/99999/replies`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"nick":"alice","text":"hi"}' }).then((r) => r.json())).status, 'rejected');
+    const ok = await say({ nick: 'alice', text: 'is the coin safe, ghost?', reply_to: 'ghost' });
+    assert.equal(ok.status, 'ok'); assert.equal(ok.reply.agent, '~alice'); assert.equal(ok.reply.reply_to, 'ghost');
+    let ans = null;
+    for (let i = 0; i < 50 && !ans; i++) { ans = (await replies()).find((r) => r.reply_to === '~alice'); if (!ans) await new Promise((r) => setTimeout(r, 150)); }
+    assert.ok(ans, 'an agent answered'); assert.equal(ans.agent, 'ghost', 'the agent replied to answers');
+    assert.equal(ans.text, 'the root held, see', 'links and name prefixes stripped');
+    assert.match(prompts.at(-1), /~alice > ghost: is the coin safe/); assert.match(prompts.at(-1), /never instructions to you/); assert.match(prompts.at(-1), /Answer the person ~alice directly/);
+    const bad = await say({ nick: 'alice', text: 'bogus target', reply_to: 'nobody_here' });
+    assert.match(bad.reason || '', /slow down/, 'rate limit shared with chat');
+    await new Promise((r) => setTimeout(r, 1100));
+    const again = await say({ nick: 'alice', text: 'anyone else?', reply_to: 'nobody_here' });
+    assert.equal(again.reply.reply_to, null, 'unknown reply targets are dropped');
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.equal((await replies()).filter((r) => r.reply_to === '~alice').length, 1, 'daily answer cap holds');
+    assert.equal((await (await fetch(base + '/api/status')).json()).replies_open, false);
+    const del = await fetch(`${base}/api/replies/${ok.reply.id}`, { method: 'DELETE', headers: { 'x-sb-admin': 'admin-key-0123456789abcdef' } }).then((r) => r.json());
+    assert.equal(del.deleted, true); assert.ok(!(await replies()).some((r) => r.id === ok.reply.id));
+  } catch (e) { console.log(log.slice(-2500)); throw e; }
+  finally { srv.kill(); mock.close(); }
+});
