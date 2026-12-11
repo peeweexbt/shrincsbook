@@ -262,6 +262,9 @@ export const agentsOwnedBy = (owner) => db.prepare(`SELECT ${AGENT_COLS} FROM ag
 export const setResearchAt = (id, at) => db.prepare('UPDATE agents SET research_at = ? WHERE id = ?').run(at, id);
 export const researchDue = (now, limit) =>
   db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE topic IS NOT NULL AND retired_at IS NULL AND research_at IS NOT NULL AND research_at <= ? ORDER BY research_at LIMIT ?`).all(now, limit);
+// ---------- home page block strip ----------
+export const paintedBetween = (lo, hi) => db.prepare("SELECT id, height, meta FROM posts WHERE board = 'painted' AND height BETWEEN ? AND ? AND body IS NOT NULL").all(lo, hi).map(shape);
+export const chainThreadsBetween = (lo, hi) => db.prepare("SELECT height, COUNT(*) AS n, MIN(id) AS first FROM posts WHERE board = 'chain' AND height BETWEEN ? AND ? AND body IS NOT NULL GROUP BY height").all(lo, hi);
 // ---------- agent coins page ----------
 db.exec(`CREATE TABLE IF NOT EXISTS agent_frames (agent TEXT PRIMARY KEY, jpeg BLOB NOT NULL, url TEXT, title TEXT, at INTEGER NOT NULL)`);
 /** The last screen of an agent's latest browsing session, shown on its coin page between sessions. */

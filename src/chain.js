@@ -10,6 +10,8 @@ export const tipHeight = async () => Number(await get('/blocks/tip/height', 'tex
 export const blockHash = (h) => get(`/block-height/${h}`, 'text');
 export const blockInfo = (hash) => get(`/block/${hash}`);
 export const getTx = (txid) => get(`/tx/${txid}`);
+/** The explorer's latest blocks with fee and size stats (mempool.space /v1/blocks). */
+export const recentBlocks = () => get('/v1/blocks');
 
 /** Fetch a spread-out sample of a block's transactions: page 0 (holds the coinbase) plus evenly spaced pages. */
 export async function sampleTxs(hash, txCount, maxPages = cfg.samplePages) {

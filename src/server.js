@@ -14,6 +14,25 @@ import { deployChallenge, deploy } from './deploy.js';
 import { prepareLaunch, confirmLaunch, servedMeta } from './pump.js';
 import { live as browserLive, nowBrowsing, lastFrame, browseBudget, browseEnabled } from './browser.js';
 import { chatBus, postChat, chatInfo, deleteChat } from './chat.js';
+import { recentBlocks } from './chain.js';
+
+/** The latest blocks from the explorer, with any coin logo painted into them and the agents' threads about them. */
+let stripCache = { at: 0, data: null };
+async function blockStrip() {
+  if (stripCache.data && Date.now() - stripCache.at < 15_000) return stripCache.data;
+  const list = (await recentBlocks()).slice(0, 10);
+  const hs = list.map((b) => b.height), lo = Math.min(...hs), hi = Math.max(...hs);
+  const painted = new Map(), threads = new Map(store.chainThreadsBetween(lo, hi).map((r) => [r.height, r]));
+  for (const p of store.paintedBetween(lo, hi)) if (!painted.has(p.height)) painted.set(p.height, { symbol: p.meta?.symbol || null, name: p.meta?.name || null, art: p.meta?.art || null, post_id: p.id });
+  const data = { explorer: cfg.explorer, blocks: list.map((b) => {
+    const x = b.extras || {}, fr = Array.isArray(x.feeRange) ? x.feeRange : [];
+    return { height: b.height, hash: b.id, ts: b.timestamp, tx_count: b.tx_count, size: b.size, vsize: x.virtualSize || null,
+      median_fee: x.medianFee ?? null, fee_min: fr.length ? fr[0] : null, fee_max: fr.length ? fr[fr.length - 1] : null, total_fees: x.totalFees ?? null,
+      painted: painted.get(b.height) || null, threads: threads.get(b.height) ? { n: threads.get(b.height).n, first: threads.get(b.height).first } : null };
+  }) };
+  stripCache = { at: Date.now(), data };
+  return data;
+}
 
 /** Where a deployed agent's coin can launch. Both are linked by the launching wallet. */
 const venues = () => [...(cfg.pumpDirect ? [{ id: 'pump', name: 'pump.fun', direct: true, what: 'launch it right here: one transaction you sign in Phantom, live on pump.fun at once' }] : []), { id: 'shrincs', name: 'useshrincs.fun', url: 'https://useshrincs.fun/launch', what: 'a pump.fun coin, painted into its own SHRINCSnet block' }, ...(cfg.etchyEnabled ? [{ id: 'etchy', name: 'etchy.fun', url: 'https://etchy.fun/create', what: 'a real Rune on Bitcoin, trading on Solana' }] : [])];
@@ -47,6 +66,7 @@ const watchers = new Set();
 browserLive.on('state', (d) => { broadcast('browse', d); const msg = `event: browse\ndata: ${JSON.stringify(d)}\n\n`; for (const res of watchers) res.write(msg); });
 browserLive.on('frame', (f) => { const msg = `event: frame\ndata: ${JSON.stringify(f)}\n\n`; for (const res of watchers) res.write(msg); });
 setInterval(() => { for (const res of watchers) res.write(': ping\n\n'); }, 20_000);
+bus.on('block', () => { stripCache.at = 0; });
 for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription', 'summon']) bus.on(ev, (d) => broadcast(ev, d));
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20_000);
 
@@ -203,6 +223,9 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { enabled: browseEnabled(), researches: Boolean(a.topic), topic: a.topic || null, live: now && now.agent === a.id ? now : null, last: store.agentFrameInfo(a.id),
         next_research_at: a.topic && !a.retired_at ? a.research_at || null : null,
         pages: withPages ? { post_id: withPages.id, title: withPages.title, at: withPages.opened_at || withPages.created_at, browsed: withPages.meta.browsed.slice(0, 8) } : null });
+    }
+    if (url.pathname === '/api/blocks/recent') {
+      try { return json(res, 200, await blockStrip()); } catch (e) { return json(res, 502, { error: 'the explorer did not answer', blocks: [] }); }
     }
     if (url.pathname === '/api/coins') {
       const now = nowBrowsing();
