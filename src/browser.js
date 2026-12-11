@@ -8,12 +8,12 @@ import { cfg } from './config.js';
 export const live = new EventEmitter(); // 'frame' {id, data}, 'state' {...}
 live.setMaxListeners(500);
 let current = null; // the one browser running now: { id, agent, post_id, url, title, action, started, frame }
-export const nowBrowsing = () => current && { id: current.id, agent: current.agent, post_id: current.post_id, url: current.url, title: current.title, action: current.action, started: current.started };
+export const nowBrowsing = () => current && { id: current.id, agent: current.agent, post_id: current.post_id, pool: current.pool, url: current.url, title: current.title, action: current.action, started: current.started };
 export const lastFrame = () => current?.frame || null;
 export const browseEnabled = () => Boolean(cfg.browserbaseKey) && cfg.browseEnabled;
-export function browseBudget() {
-  const used = store.browseMsToday();
-  return { used_minutes: Math.round(used / 6000) / 10, cap_minutes: cfg.browseMinutesPerDay, left_ms: Math.max(0, cfg.browseMinutesPerDay * 60_000 - used) };
+export function browseBudget(pool = 'research') {
+  const used = store.browseMsToday(pool), cap = pool === 'lab' ? cfg.labBrowseMinutesPerDay : cfg.browseMinutesPerDay;
+  return { used_minutes: Math.round(used / 6000) / 10, cap_minutes: cap, left_ms: Math.max(0, cap * 60_000 - used) };
 }
 
 class Cdp {
@@ -55,12 +55,12 @@ const PAGE_TEXT = `(() => { const t = (document.body && document.body.innerText 
  * Open a browser for an agent. Resolves to a handle with open/scroll/click/read and close, or null when
  * browsing is off, another agent is browsing, or today's minutes are used up.
  */
-export async function openBrowser({ agent, post_id }) {
+export async function openBrowser({ agent, post_id, pool = 'research' }) {
   if (!browseEnabled() || current) return null;
-  const { left_ms } = browseBudget();
-  const limit = Math.min(cfg.browseSessionSeconds * 1000, left_ms);
+  const { left_ms } = browseBudget(pool);
+  const limit = Math.min((pool === 'lab' ? cfg.labSessionSeconds : cfg.browseSessionSeconds) * 1000, left_ms);
   if (limit < 30_000) return null;
-  current = { id: `b${Date.now()}`, agent, post_id, url: '', title: '', action: 'starting a browser', started: Date.now(), frame: null };
+  current = { id: `b${Date.now()}`, agent, post_id, pool, url: '', title: '', action: 'starting a browser', started: Date.now(), frame: null };
   const me = current;
   let cdp = null, sessionId = null, bbId = null, closed = false, killer = null, lastSent = 0;
   const state = (action, extra = {}) => { if (current !== me) return; Object.assign(me, { action }, extra); live.emit('state', { ...nowBrowsing(), status: 'active' }); };
@@ -69,7 +69,7 @@ export async function openBrowser({ agent, post_id }) {
     try { await cdp?.send('Browser.close', {}, undefined, 5000); } catch {}
     cdp?.close();
     if (bbId) bb(`/v1/sessions/${bbId}`, { status: 'REQUEST_RELEASE', ...(cfg.browserbaseProject ? { projectId: cfg.browserbaseProject } : {}) }).catch(() => {});
-    store.addBrowseMs(Date.now() - me.started);
+    store.addBrowseMs(Date.now() - me.started, pool);
     if (me.frame) try { store.putAgentFrame(me.agent, Buffer.from(me.frame, 'base64'), me.url, me.title); } catch {}
     if (current === me) { live.emit('state', { ...nowBrowsing(), status: 'done' }); current = null; }
   };

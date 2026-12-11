@@ -4,9 +4,9 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding } from './engine.js';
+import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt } from './engine.js';
 import crypto from 'node:crypto';
-import { COLORS, AVATAR_BASES } from './agents.js';
+import { COLORS, AVATAR_BASES, LAB } from './agents.js';
 import { challenge, summon, summonInfo } from './summon.js';
 import { xStatus } from './xbot.js';
 import { kitFor, claimCoin, detectCoin } from './coins.js';
@@ -85,7 +85,10 @@ const statusBody = () => ({
   calls_last_hour: store.callsLastHour(), max_calls_per_hour: cfg.maxCallsPerHour, posts_per_block: cfg.postsPerBlock,
   ...store.counts(), viewers: clients.size, error: status.lastError, launchpad: status.launchpad,
   writing: [...writing.values()], x: xStatus(), agents_target: cfg.agentsTarget, models: models(), replies_open: cfg.threadRepliesEnabled && store.humanRepliesToday() < cfg.threadAnswersPerDay, browse: { enabled: browseEnabled(), now: nowBrowsing(), ...browseBudget() },
+  lab_info: { enabled: cfg.labEnabled, next_at: cfg.labEnabled ? nextLabAt() : null, every_hours: cfg.labEveryHours, agents: LAB.map((a) => a.id) },
 });
+// feeds carry an article's summary; the full article comes with the thread itself
+const slim = (p) => (p.meta?.article ? { ...p, meta: { ...p.meta, article: undefined } } : p);
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -197,8 +200,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/feed') {
       const limit = Math.min(50, Math.max(1, +url.searchParams.get('limit') || 20));
       const before = +url.searchParams.get('before') || undefined;
-      const board = ['chain', 'launches', 'painted', 'agents', 'research'].includes(url.searchParams.get('board')) ? url.searchParams.get('board') : undefined;
-      const posts = store.feed({ limit, before, board }).map((p) => ({ ...publicPost(p), typing: typing.has(p.id) ? [typing.get(p.id)] : [] }));
+      const board = ['chain', 'launches', 'painted', 'agents', 'research', 'lab'].includes(url.searchParams.get('board')) ? url.searchParams.get('board') : undefined;
+      const posts = store.feed({ limit, before, board }).map((p) => ({ ...publicPost(slim(p)), typing: typing.has(p.id) ? [typing.get(p.id)] : [] }));
       return json(res, 200, { posts, status: statusBody(), agents: agentsFor(posts) });
     }
     const m = url.pathname.match(/^\/api\/post\/(\d+)$/);
@@ -207,6 +210,18 @@ const server = http.createServer(async (req, res) => {
       if (!p || !p.body) return json(res, 404, { error: 'not found' });
       const one = { ...publicPost(p), typing: typing.has(p.id) ? [typing.get(p.id)] : [] };
       return json(res, 200, { ...one, agents: agentsFor([one]) });
+    }
+    if (url.pathname === '/api/lab') {
+      const posts = store.labPosts(40).map((p) => ({ id: p.id, title: p.title, dek: p.body, author: p.author, at: p.opened_at || p.created_at, active: Boolean(p.active), replies: p.replies,
+        beat: p.meta?.beat || null, words: p.meta?.words || null, sources: (p.meta?.sources || []).length, browsed: (p.meta?.browsed || []).length, searches: p.meta?.searches || 0 }));
+      const now = nowBrowsing(), labIds = LAB.map((a) => a.id);
+      const frames = labIds.map((id) => ({ agent: id, ...(store.agentFrameInfo(id) || {}) })).filter((f) => f.at).sort((a, b) => b.at - a.at);
+      const withPages = store.labPosts(10).find((p) => (p.meta?.browsed || []).length);
+      return json(res, 200, { enabled: cfg.labEnabled, live: live(), browse_enabled: browseEnabled(), every_hours: cfg.labEveryHours, next_at: cfg.labEnabled ? nextLabAt() : null,
+        team: LAB.map((a) => ({ ...publicAgent(store.getAgentRow(a.id) || a), beat: a.beat.split(':')[0] })), articles: posts,
+        now: now && labIds.includes(now.agent) ? now : null, last: frames[0] || null, budget: browseBudget('lab'),
+        pages: withPages ? { post_id: withPages.id, title: withPages.title, at: withPages.opened_at || withPages.created_at, browsed: withPages.meta.browsed.slice(0, 12) } : null,
+        agents: store.allAgents().filter((a) => a.source === 'lab').map(publicAgent) });
     }
     const lw = url.pathname.match(/^\/api\/agents\/([a-z0-9_]{1,20})\/(browser|screen\.jpg)$/);
     if (lw) {

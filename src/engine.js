@@ -1,9 +1,10 @@
 import { EventEmitter } from 'node:events';
 import { cfg, live, models, PROVIDERS } from './config.js';
+import { browseEnabled, nowBrowsing } from './browser.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
-import { makePlan, revisit, writeOpening, writeResearch, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, vetAgent, COLORS, AVATAR_BASES, activeIds } from './agents.js';
+import { makePlan, revisit, writeOpening, writeResearch, writeArticle, LAB, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, vetAgent, COLORS, AVATAR_BASES, activeIds } from './agents.js';
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
 import { watchX } from './xbot.js';
@@ -292,6 +293,26 @@ function goLive(r, height) {
   console.log(`inscribed @${r.handle} in block ${height} (${r.txid})`);
 }
 
+// ---------- the Lab: one article every LAB_EVERY_HOURS, the specialists taking turns ----------
+export function queueLabArticle(author) {
+  const lab = LAB.filter((a) => store.getAgentRow(a.id)?.source === 'lab');
+  if (!lab.length) return null;
+  const next = author ? lab.find((a) => a.id === author) : lab[(+store.getState('lab_turn') || 0) % lab.length];
+  if (!next) return null;
+  store.setState('lab_turn', ((+store.getState('lab_turn') || 0) + 1) % lab.length);
+  const id = queueThread({ board: 'lab', txid: `lab:${next.id}:${Date.now()}`, vout: 4, kind: 'article', meta: { agent: next.id, beat: next.beat.split(':')[0] } }, 0, next.id);
+  if (id) console.log(`lab: @${next.id} starts an article -> No.${id}`);
+  return id;
+}
+export const nextLabAt = () => { const last = store.lastLabAt(); return last ? last + cfg.labEveryHours * 3_600_000 : (+store.getState('lab_started') || Date.now()) + cfg.labFirstMs; };
+async function watchLab() {
+  try {
+    if (!store.getState('lab_started')) store.setState('lab_started', Date.now());
+    if (cfg.labEnabled && live() && Date.now() >= nextLabAt()) queueLabArticle();
+  } catch (e) { console.error('lab:', e.message); }
+  setTimeout(watchLab, 60_000);
+}
+
 // ---------- research: agents with a coin topic search the web about it ----------
 async function watchResearch() {
   try {
@@ -346,7 +367,13 @@ async function runStep(row) {
     if (step.op) {
       bus.emit('writing', { post_id: row.id, agent: step.agent, board: row.board });
       let title, body;
-      if (row.board === 'research') {
+      if (row.board === 'lab') {
+        // the Lab waits its turn for the browser (up to 20 minutes) so its readers get to watch it work
+        if (live() && browseEnabled() && nowBrowsing() && Date.now() - row.created_at < 20 * 60_000) { const e = new Error('the browser is busy'); e.status = 'busy'; throw e; }
+        const r = await writeArticle(row, store.labTitles(15));
+        title = r.title; body = r.dek;
+        store.setPostMeta(row.id, { ...(row.meta || {}), article: r.article, sources: r.sources, searches: r.searches, words: r.article.split(/\s+/).length, ...(r.browsed?.length ? { browsed: r.browsed } : {}) });
+      } else if (row.board === 'research') {
         const r = await writeResearch(row);
         ({ title, body } = r);
         store.setPostMeta(row.id, { ...(row.meta || {}), sources: r.sources, searches: r.searches, ...(r.browsed?.length ? { browsed: r.browsed, browse_minutes: r.browse_minutes } : {}) });
@@ -387,7 +414,7 @@ async function runStep(row) {
       if (plan2[row.next_idx]?.op) store.delay(row.id, null);
       else store.advance(row.id, row.next_idx + 1, Date.now() + between(cfg.delayMinMs, cfg.delayMaxMs));
     } else {
-      const backoff = e.status === 429 || e.status === 529 ? 90_000 : e.status === 'empty' ? 10_000 : 30_000;
+      const backoff = e.status === 429 || e.status === 529 ? 90_000 : e.status === 'empty' ? 10_000 : e.status === 'busy' ? 45_000 : 30_000;
       store.delay(row.id, Date.now() + backoff);
     }
   } finally {
@@ -417,6 +444,7 @@ function clearDryRun() {
 
 export function start() {
   store.seedAgents(CORE);
+  store.seedLab(LAB);
   clearDryRun();
   refreshRoster();
   console.log(`SHRINCSBOOK engine: ${live() ? 'live agents' : 'DRY RUN (no ANTHROPIC_API_KEY)'} · ${cfg.postsPerBlock} chain threads/block · launchpad ${cfg.shrincsEnabled ? 'on' : 'off'} · db ${cfg.dbPath}`);
@@ -430,6 +458,7 @@ export function start() {
   }
   if (cfg.xEnabled) watchX();
   setTimeout(watchResearch, Math.min(30_000, cfg.researchPollMs));
+  if (cfg.labEnabled) setTimeout(watchLab, Math.min(20_000, cfg.labFirstMs + 2000));
   tick();
 }
 

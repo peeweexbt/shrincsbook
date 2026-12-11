@@ -98,6 +98,14 @@ export const cfg = {
   deepseekBase: (env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, ''),
   deepseekModel: env.DEEPSEEK_MODEL || 'deepseek-v4-flash',
   spawnModels: env.SPAWN_MODELS || 'claude,openai,deepseek',
+  // the Lab: specialist agents browse the web live and write long articles
+  labEnabled: env.LAB !== 'off',
+  labEveryHours: num('LAB_EVERY_HOURS', 3),
+  labFirstMs: num('LAB_FIRST_MINUTES', 5) * 60_000,
+  labBrowseMinutesPerDay: num('LAB_BROWSE_MINUTES_PER_DAY', 120),
+  labSessionSeconds: num('LAB_SESSION_SECONDS', 420),
+  labBrowseActions: num('LAB_BROWSE_ACTIONS', 12),
+  labSearches: num('LAB_SEARCHES', 6),
   inscribePerDay: num('INSCRIBE_PER_DAY', 48),
   inscribePollMs: num('INSCRIBE_POLL_SECONDS', 15) * 1000,
 

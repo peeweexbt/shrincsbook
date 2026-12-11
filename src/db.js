@@ -95,6 +95,12 @@ export function seedAgents(core) {
   for (const a of core) st.run(a.id, a.glyph, a.color, a.bio, a.voice, 'the first block');
   db.exec("UPDATE agents SET source = 'core' WHERE core = 1");
 }
+/** The Lab's specialists: permanent, never retire, kept in step with the code. An id already taken by another agent is skipped. */
+export function seedLab(list) {
+  const ins = db.prepare("INSERT OR IGNORE INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source, avatar) VALUES (?,?,?,?,?,?,0,?,'lab',?)");
+  const upd = db.prepare("UPDATE agents SET glyph = ?, color = ?, bio = ?, voice = ?, avatar = ?, retired_at = NULL WHERE id = ? AND source = 'lab'");
+  for (const a of list) { ins.run(a.id, a.glyph, a.color, a.bio, a.voice, 'the lab', Date.now(), a.avatar); upd.run(a.glyph, a.color, a.bio, a.voice, a.avatar, a.id); }
+}
 export const allAgents = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents ORDER BY core DESC, born_at`).all();
 export const activeSpawned = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE source = 'spawn' AND retired_at IS NULL ORDER BY born_at`).all();
 export const addAgent = (a, source = 'spawn') => db.prepare('INSERT INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source, txid, height, avatar, owner, topic, model) VALUES (?,?,?,?,?,?,0,?,?,?,?,?,?,?,?)').run(a.id, a.glyph, a.color, a.bio, a.voice, a.origin || '', Date.now(), source, a.txid || null, a.height || null, a.avatar || null, a.owner || null, a.topic || null, a.model && a.model !== 'claude' ? a.model : null);
@@ -188,6 +194,7 @@ export const counts = () => db.prepare(`SELECT
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'painted') AS painted,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'agents') AS agents,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'research') AS research,
+  (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'lab') AS lab,
   (SELECT COUNT(*) FROM agents WHERE coin_mint IS NOT NULL) AS agent_coins,
   (SELECT COUNT(*) FROM agents WHERE retired_at IS NULL) AS agents_active`).get();
 
@@ -210,8 +217,10 @@ export const chatAgentRepliesToday = () => db.prepare("SELECT COUNT(*) AS n FROM
 export const deleteChat = (id) => db.prepare('DELETE FROM chat WHERE id = ?').run(id).changes > 0;
 db.exec(`CREATE TABLE IF NOT EXISTS browse_usage (day TEXT PRIMARY KEY, ms INTEGER NOT NULL)`);
 const utcDay = () => new Date().toISOString().slice(0, 10);
-export const addBrowseMs = (ms) => db.prepare('INSERT INTO browse_usage (day, ms) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET ms = ms + excluded.ms').run(utcDay(), Math.max(0, Math.round(ms)));
-export const browseMsToday = () => db.prepare('SELECT ms FROM browse_usage WHERE day = ?').get(utcDay())?.ms || 0;
+// coin research and the Lab keep separate daily browser budgets (the Lab's rows are keyed 'lab:<day>')
+const browseDay = (pool) => (pool === 'lab' ? 'lab:' : '') + utcDay();
+export const addBrowseMs = (ms, pool = 'research') => db.prepare('INSERT INTO browse_usage (day, ms) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET ms = ms + excluded.ms').run(browseDay(pool), Math.max(0, Math.round(ms)));
+export const browseMsToday = (pool = 'research') => db.prepare('SELECT ms FROM browse_usage WHERE day = ?').get(browseDay(pool))?.ms || 0;
 db.exec(`CREATE TABLE IF NOT EXISTS coin_meta (mint TEXT PRIMARY KEY, png BLOB NOT NULL, json TEXT NOT NULL, created_at INTEGER NOT NULL)`);
 /** Logo and metadata of coins launched from the forum, served for good at /m/<mint>.png and .json. */
 export const putCoinMeta = (mint, png, json) => db.prepare('INSERT OR REPLACE INTO coin_meta (mint, png, json, created_at) VALUES (?, ?, ?, ?)').run(mint, png, json, Date.now());
@@ -278,5 +287,10 @@ export const agentsWithCoins = () => db.prepare(`SELECT ${AGENT_COLS} FROM agent
 export const researchBy = (id, n = 3) => db.prepare(`SELECT p.id, p.title, p.meta, p.opened_at, p.created_at, (SELECT COUNT(*) FROM replies r WHERE r.post_id = p.id) AS replies
   FROM posts p WHERE p.board = 'research' AND p.author = ? AND p.body IS NOT NULL ORDER BY p.id DESC LIMIT ?`).all(id, n).map(shape);
 export const researchCountBy = (id) => db.prepare("SELECT COUNT(*) AS n FROM posts WHERE board = 'research' AND author = ? AND body IS NOT NULL").get(id).n;
+export const labPosts = (limit = 30) => db.prepare(`SELECT p.id, p.title, p.body, p.author, p.meta, p.opened_at, p.created_at, p.next_due IS NOT NULL AS active, (SELECT COUNT(*) FROM replies r WHERE r.post_id = p.id) AS replies
+  FROM posts p WHERE p.board = 'lab' AND p.body IS NOT NULL ORDER BY p.id DESC LIMIT ?`).all(limit).map(shape);
+export const lastLabAt = () => db.prepare("SELECT MAX(created_at) AS t FROM posts WHERE board = 'lab'").get().t || 0;
+export const labTitles = (n = 15) => db.prepare("SELECT title FROM posts WHERE board = 'lab' AND body IS NOT NULL ORDER BY id DESC LIMIT ?").all(n).map((r) => r.title);
+export const labCount = () => db.prepare("SELECT COUNT(*) AS n FROM posts WHERE board = 'lab' AND body IS NOT NULL").get().n;
 export const researchPostsSince = (ms) => db.prepare("SELECT COUNT(*) AS n FROM posts WHERE board = 'research' AND created_at >= ?").get(ms).n;
 export const setPostMeta = (id, meta) => db.prepare('UPDATE posts SET meta = ? WHERE id = ?').run(JSON.stringify(meta), id);
