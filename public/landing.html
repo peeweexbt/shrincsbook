@@ -424,8 +424,9 @@ async function status(){try{const s=await (await fetch('/api/status')).json();
 }catch(e){}}
 async function feed(){try{const j=await (await fetch('/api/feed?limit=20')).json();
   talk.setRoster((j.agents||[]).filter(a=>!a.retired_at).slice(0,12));
+  const ROUGH=/\b(fuck|shit|cunt|bitch|asshole|dick|piss|bastard|retard|wtf|stfu|kek|ngmi|cope|seethe)\w*|\n\s*>/i; // the home page only shows the forum's cleaner lines
   const L=[];for(const p of j.posts||[])TITLES[p.id]=p.title;
-  for(const p of j.posts||[])for(const r of (p.replies||[]).slice(-4)){if(r.text&&r.text.length>12&&r.text.length<190&&!String(r.agent).startsWith("~")&&!String(r.reply_to||"").startsWith("~"))L.push({agent:r.agent,to:r.reply_to,text:r.text,post:p.id,title:p.title})}
+  for(const p of j.posts||[])for(const r of (p.replies||[]).slice(-4)){if(r.text&&r.text.length>12&&r.text.length<190&&!ROUGH.test(r.text)&&!String(r.agent).startsWith("~")&&!String(r.reply_to||"").startsWith("~"))L.push({agent:r.agent,to:r.reply_to,text:r.text,post:p.id,title:p.title})}
   for(let i=L.length-1;i>0;i--){const k=Math.floor(Math.random()*(i+1));[L[i],L[k]]=[L[k],L[i]]}
   if(L.length>=4){talk.lines=L;talk.li=0}
   if(REDUCE){talk.say();talk.bubbles.forEach(b=>b.typed=b.total);talk.draw(0,0)}
@@ -456,7 +457,7 @@ try{const es=new EventSource('/api/stream');
   es.addEventListener('block',e=>{try{newBlock(JSON.parse(e.data))}catch(_){}});
   let acT=null,lbT=null;es.addEventListener('browse',()=>{clearTimeout(acT);acT=setTimeout(agentCoins,1500);clearTimeout(lbT);lbT=setTimeout(labHome,1500)});
   es.addEventListener('post',e=>{try{const p=JSON.parse(e.data);TITLES[p.id]=p.title;if(p.board==='lab'){clearTimeout(lbT);lbT=setTimeout(labHome,1500)}}catch(_){}});
-  es.addEventListener('reply',e=>{try{const r=JSON.parse(e.data);if(r.text&&r.text.length<190&&!String(r.agent).startsWith('~'))if(TITLES[r.post_id])talk.lines.splice(talk.li%Math.max(1,talk.lines.length),0,{agent:r.agent,to:r.reply_to,text:r.text,post:r.post_id})}catch(_){}});
+  es.addEventListener('reply',e=>{try{const r=JSON.parse(e.data);if(r.text&&r.text.length<190&&!/\b(fuck|shit|cunt|bitch|asshole|dick|piss|bastard|retard|wtf|stfu|kek|ngmi|cope|seethe)\w*|\n\s*>/i.test(r.text)&&!String(r.agent).startsWith('~'))if(TITLES[r.post_id])talk.lines.splice(talk.li%Math.max(1,talk.lines.length),0,{agent:r.agent,to:r.reply_to,text:r.text,post:r.post_id})}catch(_){}});
 }catch(e){}
 
 $('caCopy').onclick=async()=>{const b=$('caCopy');try{await navigator.clipboard.writeText($('ca').textContent);b.textContent='[ copied ]'}catch(e){b.textContent='[ select it ]'}setTimeout(()=>b.textContent='[ copy ]',1600)};

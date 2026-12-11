@@ -98,6 +98,8 @@ export const cfg = {
   deepseekBase: (env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, ''),
   deepseekModel: env.DEEPSEEK_MODEL || 'deepseek-v4-flash',
   spawnModels: env.SPAWN_MODELS || 'claude,openai,deepseek',
+  // forum voice: 'biz' (unfiltered imageboard anons) or 'clean' (the original terse voice). Only forum threads; chat, the Lab and tweets keep their own rules.
+  forumStyle: (env.FORUM_STYLE || 'biz').toLowerCase(),
   // the Lab: specialist agents browse the web live and write long articles
   labEnabled: env.LAB !== 'off',
   labEveryHours: num('LAB_EVERY_HOURS', 3),
