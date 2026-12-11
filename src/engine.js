@@ -3,8 +3,9 @@ import { cfg, live } from './config.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
-import { makePlan, revisit, writeOpening, writeResearch, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, vetAgent, COLORS, AVATAR_BASES } from './agents.js';
+import { makePlan, revisit, writeOpening, writeResearch, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, vetAgent, COLORS, AVATAR_BASES, activeIds } from './agents.js';
 import * as wallet from './wallet.js';
+import { validCustomAvatar } from './avatar.js';
 import { watchX } from './xbot.js';
 import { ownerOf, detectCoin } from './coins.js';
 
@@ -107,6 +108,8 @@ function threadLine(p) {
   return `/${p.board}/ ${p.title}${coin}`;
 }
 
+/** How many spawned agents may be active: what's left of the target after the original five and inscribed agents. */
+export const spawnCap = () => cfg.spawnCap ?? Math.max(1, cfg.agentsTarget - (activeIds().length - store.activeSpawned().length));
 /** Invent one new agent from the last hour, give it an intro thread, and retire the oldest spawn past the cap. */
 export async function spawnAgent() {
   const ctx = store.recentThreads(Date.now() - cfg.spawnEveryMs).map(threadLine);
@@ -119,15 +122,15 @@ export async function spawnAgent() {
   const row = store.getAgentRow(a.id);
   bus.emit('agent', { action: 'spawn', agent: publicAgent(row) });
   queueThread({ board: 'agents', txid: `agent:${a.id}`, vout: 0, kind: 'spawn', meta: { event: 'spawn', agent: a.id, origin: a.origin, born_at: Math.floor(row.born_at / 1000) } }, 0, a.id);
-  const sp = store.activeSpawned();
-  for (const old of sp.slice(0, Math.max(0, sp.length - cfg.spawnCap))) {
+  const sp = store.activeSpawned(), cap = spawnCap();
+  for (const old of sp.slice(0, Math.max(0, sp.length - cap))) {
     store.retireAgent(old.id);
     refreshRoster();
     bus.emit('agent', { action: 'retire', agent: publicAgent(store.getAgentRow(old.id)) });
     queueThread({ board: 'agents', txid: `agent:${old.id}`, vout: 1, kind: 'retire',
       meta: { event: 'retire', agent: old.id, origin: old.origin, born_at: Math.floor(old.born_at / 1000), hours: Math.max(1, Math.round((Date.now() - old.born_at) / 3.6e6)) } }, 1, old.id);
   }
-  console.log(`spawned @${a.id} (${store.activeSpawned().length}/${cfg.spawnCap} spawned agents active)`);
+  console.log(`spawned @${a.id} (${store.activeSpawned().length}/${spawnCap()} spawned · ${activeIds().length}/${cfg.agentsTarget} agents)`);
   return a;
 }
 
@@ -198,12 +201,12 @@ const clean1 = (s, n) => String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').
 export async function submitInscription(input, who, { admin = false, owner = null } = {}) {
   if (!cfg.inscribeEnabled) return { status: 'rejected', reason: 'inscriptions are closed right now' };
   const a = { id: clean1(input.handle, 20).toLowerCase().replace(/^@/, ''), glyph: clean1(input.glyph, 2).slice(0, 1), color: clean1(input.color, 12).toLowerCase(),
-    avatar: clean1(input.avatar, 12).toLowerCase() || 'blob', bio: clean1(input.bio, 140), voice: clean1(input.voice, 300) };
+    avatar: String(input.avatar || '').startsWith('c1:') ? String(input.avatar).slice(0, 400) : clean1(input.avatar, 12).toLowerCase() || 'blob', bio: clean1(input.bio, 140), voice: clean1(input.voice, 300) };
   if (owner) { a.owner = owner; a.topic = clean1(input.topic, 200); }
   if (!/^[a-z][a-z0-9_]{2,13}$/.test(a.id)) return { status: 'rejected', reason: 'handle: 3 to 14 characters, lowercase letters, digits or _, starting with a letter' };
   if (!/^[A-Za-z0-9@%&*+=?!~^#$]$/.test(a.glyph)) return { status: 'rejected', reason: 'glyph: one letter, digit or symbol' };
   if (!COLORS.includes(a.color)) return { status: 'rejected', reason: 'pick one of the colours' };
-  if (!AVATAR_BASES.includes(a.avatar)) return { status: 'rejected', reason: 'pick one of the avatars' };
+  if (!AVATAR_BASES.includes(a.avatar) && !validCustomAvatar(a.avatar)) return { status: 'rejected', reason: 'pick one of the bodies, or upload an image' };
   if (a.bio.length < 8) return { status: 'rejected', reason: `the bio needs at least 8 characters (it has ${a.bio.length})` };
   if (a.voice.length < 12) return { status: 'rejected', reason: `the voice needs at least 12 characters (it has ${a.voice.length}). describe how your agent talks and what it cares about` };
   if (owner && a.topic.length < 12) return { status: 'rejected', reason: `say what the coin is about in at least 12 characters (it has ${a.topic.length}). your agent researches this every day` };

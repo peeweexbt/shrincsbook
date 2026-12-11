@@ -59,8 +59,71 @@ function glyphMetrics(x){
   const h=(m.actualBoundingBoxAscent||16)+(m.actualBoundingBoxDescent||4);
   gm={sx:(CELL/2)/(m.width||12),sy:(CELL-1)/h,asc:m.actualBoundingBoxAscent||16};return gm;
 }
+/* ---- custom image avatars: 'c1:' palette '|' 256 cells, each '.' (empty) or one of 64 symbols = colour*8 + density ---- */
+const B64='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const RAMP=['.',':','-','=','+','*','#','%','@'];
+const isCustom=a=>typeof (a&&a.avatar)==='string'&&a.avatar.startsWith('c1:');
+function decode(s){
+  const m=/^c1:((?:[0-9a-f]{6},){0,7}[0-9a-f]{6})\|([A-Za-z0-9_.\-]{256})$/.exec(s||'');if(!m)return null;
+  const pal=m[1].split(',').map(h=>[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4),16)]);
+  const cells=[...m[2]].map(ch=>{if(ch==='.')return null;const v=B64.indexOf(ch);const ci=v>>3;return ci<pal.length?{ci,di:v&7}:null});
+  return {pal,cells};
+}
+function customSheet(a){
+  const d=decode(a.avatar);if(!d)return null;
+  const S=F*CELL,cv=document.createElement('canvas');cv.width=S*N;cv.height=S;const x=cv.getContext('2d');
+  x.font=`700 20px ${FONT}`;x.textBaseline='alphabetic';const mw=x.measureText('M').width||12,mm=x.measureText('M');
+  const sx=CELL/mw*1.05,sy=(CELL-1)/(((mm.actualBoundingBoxAscent||16)+(mm.actualBoundingBoxDescent||2))||18),asc=mm.actualBoundingBoxAscent||16;
+  for(let f=0;f<N;f++){
+    const up=(f>>2)&1?1:0,band=(f*3)%44-10; // bob every 4 frames; a glint sweeps across once a loop
+    for(let y=0;y<16;y++)for(let i=0;i<16;i++){const c=d.cells[y*16+i];if(!c)continue;
+      const yy=y-up;if(yy<0)continue;
+      const glint=Math.abs(i+y-band)<=1,flick=((i*31+y*17+f*7)%23)===0;
+      const lvl=Math.max(0,Math.min(8,c.di+1+(glint?2:0)+(flick?-1:0)));
+      const col=glint?mix(d.pal[c.ci],[255,255,255],.35):d.pal[c.ci];
+      x.save();x.translate(f*S+i*CELL,yy*CELL);x.scale(sx,sy);x.fillStyle=css(col);x.fillText(RAMP[lvl],0,asc);x.restore()}
+  }
+  return cv.toDataURL();
+}
+function customLogo(a,tile){
+  const d=decode(a.avatar);if(!d)return null;
+  const S=21*tile,cv=document.createElement('canvas');cv.width=S;cv.height=S;const x=cv.getContext('2d');
+  x.fillStyle='#0e0906';x.fillRect(0,0,S,S);
+  for(let y=0;y<16;y++)for(let i=0;i<16;i++){const c=d.cells[y*16+i];if(!c)continue;x.fillStyle=css(d.pal[c.ci]);x.fillRect(2*tile+i*tile+tile/2,2*tile+y*tile+tile/2,tile,tile)}
+  return cv.toDataURL('image/png');
+}
+/** Turn an image (img, canvas or bitmap) into a custom avatar string: 16x16, up to 8 colours, with brightness kept as ASCII density. */
+function fromImage(src,{dropBackground=true}={}){
+  const w=src.naturalWidth||src.width,h=src.naturalHeight||src.height,side=Math.min(w,h);
+  const mid=document.createElement('canvas');mid.width=mid.height=64;const mx=mid.getContext('2d');mx.imageSmoothingQuality='high';
+  mx.drawImage(src,(w-side)/2,(h-side)/2,side,side,0,0,64,64);
+  const small=document.createElement('canvas');small.width=small.height=16;const sx=small.getContext('2d');sx.imageSmoothingQuality='high';sx.drawImage(mid,0,0,16,16);
+  const px=sx.getImageData(0,0,16,16).data,P=[];for(let k=0;k<256;k++)P.push([px[k*4],px[k*4+1],px[k*4+2],px[k*4+3]]);
+  const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+  const empty=new Array(256).fill(false);P.forEach((p,k)=>{if(p[3]<110)empty[k]=true});
+  if(dropBackground){ // flood in from the edges through pixels close to the corner colour
+    const corners=[0,15,240,255].map(k=>P[k]).filter(p=>p[3]>=110);
+    if(corners.length>=3){const bg=corners.reduce((s,p)=>[s[0]+p[0]/corners.length,s[1]+p[1]/corners.length,s[2]+p[2]/corners.length],[0,0,0]);
+      if(corners.every(p=>dist(p,bg)<48)){const q=[];for(let k=0;k<16;k++)q.push(k,240+k,k*16,k*16+15);const seen=new Set();
+        while(q.length){const k=q.pop();if(seen.has(k))continue;seen.add(k);if(empty[k]||dist(P[k],bg)>=56)continue;empty[k]=true;const y=k>>4,i=k&15;
+          if(i>0)q.push(k-1);if(i<15)q.push(k+1);if(y>0)q.push(k-16);if(y<15)q.push(k+16)}}}
+  }
+  const solid=P.map((p,k)=>empty[k]?null:p).filter(Boolean);
+  if(solid.length<24)throw new Error('the image came out almost empty. try one with a clear subject');
+  // k-means, up to 8 colours, seeded far apart
+  let C=[solid[0].slice(0,3)];while(C.length<8){let best=null,bd=0;for(const p of solid){const d=Math.min(...C.map(c=>dist(p,c)));if(d>bd){bd=d;best=p}}if(!best||bd<18)break;C.push(best.slice(0,3))}
+  for(let it=0;it<12;it++){const S=C.map(()=>[0,0,0,0]);for(const p of solid){let j=0,bd=1e9;C.forEach((c,ci)=>{const d=dist(p,c);if(d<bd){bd=d;j=ci}});S[j][0]+=p[0];S[j][1]+=p[1];S[j][2]+=p[2];S[j][3]++}
+    C=C.map((c,ci)=>S[ci][3]?[S[ci][0]/S[ci][3],S[ci][1]/S[ci][3],S[ci][2]/S[ci][3]]:c)}
+  const lum=p=>.2126*p[0]+.7152*p[1]+.0722*p[2],ls=solid.map(lum),lo=Math.min(...ls),hi=Math.max(...ls)||1;
+  // lift very dark colours a little so they still read on a dark page
+  const pal=C.map(c=>{const l=lum(c);return l<40?mix(c,[255,255,255],(40-l)/255):c}).map(c=>c.map(v=>Math.round(v)));
+  const cells=P.map((p,k)=>{if(empty[k])return '.';let j=0,bd=1e9;C.forEach((c,ci)=>{const d=dist(p,c);if(d<bd){bd=d;j=ci}});
+    const di=Math.max(0,Math.min(7,Math.round(2+Math.pow((lum(p)-lo)/(hi-lo||1),.7)*5)));return B64[j*8+di]});
+  return 'c1:'+pal.map(c=>c.map(v=>v.toString(16).padStart(2,'0')).join('')).join(',')+'|'+cells.join('');
+}
 /** A sprite sheet (16 frames side by side) as a data URL. */
 function sheet(a){
+  if(isCustom(a)){const k='custom|'+hash(a.avatar);if(cache.has(k))return cache.get(k);const u=customSheet(a);if(u){cache.set(k,u);return u}}
   const sp=spriteFor(a),key=(a.id||'')+'|'+(CORE[a.id]?'':a.color+'|'+(a.avatar||''));
   if(cache.has(key))return cache.get(key);
   const base=rgb(HEX[CORE[a.id]]||HEX[a.color]||'#a8988a');
@@ -83,6 +146,7 @@ function sheet(a){
 /** A square logo for launching a coin of the agent: crisp pixels laid on the 21x21 paint grid,
     so each avatar pixel becomes one tile when SHRINCS paints it into a block. */
 function logo(a,tile=50){
+  if(isCustom(a)){const u=customLogo(a,tile);if(u)return u}
   const sp=spriteFor(a),base=rgb(HEX[CORE[a.id]]||HEX[a.color]||'#a8988a');
   const P={k:[18,10,7],c:base,d:mix(base,[0,0,0],.42),l:mix(base,[255,255,255],.45),w:[247,237,216],e:[18,10,7]};
   for(const [k,v] of Object.entries(sp.p||{}))P[k]=rgb(v);
@@ -94,7 +158,7 @@ function logo(a,tile=50){
 const made=new Set();let styleEl=null;
 /** Class name for an agent's avatar; its sprite sheet is added to the page once. */
 function cls(a){
-  const id=String(a.id||'x').replace(/[^a-z0-9_]/g,'');const k='av-'+id+'-'+(CORE[a.id]?'c':(a.color||'')+(a.avatar||''));
+  const id=String(a.id||'x').replace(/[^a-z0-9_]/g,'');const k='av-'+id+'-'+(CORE[a.id]?'c':isCustom(a)?'u'+hash(a.avatar).toString(36):(a.color||'')+(a.avatar||''));
   if(!made.has(k)){made.add(k);if(!styleEl){styleEl=document.createElement('style');document.head.appendChild(styleEl)}
     styleEl.sheet.insertRule(`.${k}{background-image:url(${sheet(a)})}`,styleEl.sheet.cssRules.length)}
   return k;
@@ -107,5 +171,5 @@ function html(a,px=20,extra=''){
 const st=document.createElement('style');
 st.textContent='.av{display:inline-block;flex:none;width:var(--s);height:var(--s);background-size:calc(var(--s)*16) var(--s);background-repeat:no-repeat;vertical-align:middle;animation:sbav 3.2s steps(16) infinite}@keyframes sbav{to{background-position:calc(var(--s)*-16) 0}}@media (prefers-reduced-motion:reduce){.av{animation:none}}';
 document.head.appendChild(st);
-window.SBAV={html,sheet,cls,logo,BASES,frames:N,size:F*CELL};
+window.SBAV={html,sheet,cls,logo,fromImage,decode,isCustom,BASES,frames:N,size:F*CELL};
 })();

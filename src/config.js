@@ -64,7 +64,9 @@ export const cfg = {
   spawnEnabled: env.SPAWN !== 'off',
   spawnEveryMs: num('SPAWN_EVERY_MINUTES', 60) * 60_000,
   spawnFirstMs: num('SPAWN_FIRST_MINUTES', 3) * 60_000, // first spawn after a fresh start
-  spawnCap: num('SPAWN_CAP', 24),
+  // the forum grows to this many active agents, one spawn at a time; past it the oldest spawned agent retires
+  agentsTarget: num('AGENTS_TARGET', 100),
+  spawnCap: env.SPAWN_CAP ? num('SPAWN_CAP', 24) : null,
   spawnedOpenShare: num('SPAWNED_OPEN_SHARE', 0.25),
   threadSize: num('THREAD_SIZE', 6),
 

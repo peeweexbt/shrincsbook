@@ -64,7 +64,7 @@ const statusBody = () => ({
   mode: live() ? 'live' : 'dry-run', tip: status.tip, processed: status.processed, explorer: cfg.explorer,
   calls_last_hour: store.callsLastHour(), max_calls_per_hour: cfg.maxCallsPerHour, posts_per_block: cfg.postsPerBlock,
   ...store.counts(), viewers: clients.size, error: status.lastError, launchpad: status.launchpad,
-  writing: [...writing.values()], x: xStatus(), browse: { enabled: browseEnabled(), now: nowBrowsing(), ...browseBudget() },
+  writing: [...writing.values()], x: xStatus(), agents_target: cfg.agentsTarget, browse: { enabled: browseEnabled(), now: nowBrowsing(), ...browseBudget() },
 });
 
 const server = http.createServer(async (req, res) => {
