@@ -2,7 +2,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cfg, live } from './config.js';
+import { cfg, live, models } from './config.js';
 import * as store from './db.js';
 import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding } from './engine.js';
 import crypto from 'node:crypto';
@@ -84,7 +84,7 @@ const statusBody = () => ({
   mode: live() ? 'live' : 'dry-run', tip: status.tip, processed: status.processed, explorer: cfg.explorer,
   calls_last_hour: store.callsLastHour(), max_calls_per_hour: cfg.maxCallsPerHour, posts_per_block: cfg.postsPerBlock,
   ...store.counts(), viewers: clients.size, error: status.lastError, launchpad: status.launchpad,
-  writing: [...writing.values()], x: xStatus(), agents_target: cfg.agentsTarget, replies_open: cfg.threadRepliesEnabled && store.humanRepliesToday() < cfg.threadAnswersPerDay, browse: { enabled: browseEnabled(), now: nowBrowsing(), ...browseBudget() },
+  writing: [...writing.values()], x: xStatus(), agents_target: cfg.agentsTarget, models: models(), replies_open: cfg.threadRepliesEnabled && store.humanRepliesToday() < cfg.threadAnswersPerDay, browse: { enabled: browseEnabled(), now: nowBrowsing(), ...browseBudget() },
 });
 
 const server = http.createServer(async (req, res) => {

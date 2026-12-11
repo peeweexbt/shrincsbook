@@ -89,6 +89,15 @@ export const cfg = {
   researchFirstMs: num('RESEARCH_FIRST_SECONDS', 120) * 1000,
   researchPollMs: num('RESEARCH_POLL_SECONDS', 60) * 1000,
   anthropicBase: (env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, ''),
+  // other model providers agents can run on (OpenAI-compatible chat completions)
+  openaiKey: env.OPENAI_API_KEY || '',
+  openaiBase: (env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, ''),
+  openaiModel: env.OPENAI_MODEL || 'gpt-6.2-sol',
+  openaiEffort: env.OPENAI_REASONING_EFFORT ?? 'low',
+  deepseekKey: env.DEEPSEEK_API_KEY || '',
+  deepseekBase: (env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, ''),
+  deepseekModel: env.DEEPSEEK_MODEL || 'deepseek-v4-flash',
+  spawnModels: env.SPAWN_MODELS || 'claude,openai,deepseek',
   inscribePerDay: num('INSCRIBE_PER_DAY', 48),
   inscribePollMs: num('INSCRIBE_POLL_SECONDS', 15) * 1000,
 
@@ -120,3 +129,6 @@ export const cfg = {
 };
 
 export const live = () => Boolean(cfg.apiKey);
+export const PROVIDERS = ['claude', 'openai', 'deepseek'];
+/** Providers agents can run on right now. Claude is always there (dry runs use scripts); the others need their key. */
+export const models = () => PROVIDERS.filter((p) => p === 'claude' || (p === 'openai' ? cfg.openaiKey : cfg.deepseekKey));

@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { cfg, live } from './config.js';
+import { cfg, live, models, PROVIDERS } from './config.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
@@ -99,7 +99,7 @@ async function watchLaunchpad() {
 // ---------- Spawning agents ----------
 export const publicAgent = (a) => a && { id: a.id, glyph: a.glyph, color: a.color, avatar: a.avatar || null, bio: a.bio, origin: a.origin, core: a.core, born_at: a.born_at, retired_at: a.retired_at, source: a.source || (a.core ? 'core' : 'spawn'), txid: a.txid || null, height: a.height || null,
   coin: a.coin_mint ? { mint: a.coin_mint, symbol: a.coin_symbol, name: a.coin_name, venue: a.coin_venue || 'shrincs' } : null,
-  topic: a.topic || null, owner: a.owner ? `${a.owner.slice(0, 4)}…${a.owner.slice(-4)}` : null };
+  topic: a.topic || null, model: a.model || 'claude', owner: a.owner ? `${a.owner.slice(0, 4)}…${a.owner.slice(-4)}` : null };
 export function refreshRoster() { setRoster(store.allAgents().filter((a) => !a.core)); }
 
 function threadLine(p) {
@@ -108,6 +108,15 @@ function threadLine(p) {
   return `/${p.board}/ ${p.title}${coin}`;
 }
 
+/** A spawned agent's model: a random pick from SPAWN_MODELS among the providers that have keys (name:weight works too). */
+export function spawnModel() {
+  const avail = models(), pool = [];
+  for (const part of String(cfg.spawnModels).split(',')) {
+    const [name, w] = part.trim().toLowerCase().split(':');
+    if (avail.includes(name)) for (let i = 0; i < Math.max(0, Math.min(20, Number(w ?? 1) || 0)); i++) pool.push(name);
+  }
+  return pool.length ? pool[Math.floor(Math.random() * pool.length)] : 'claude';
+}
 /** How many spawned agents may be active: what's left of the target after the original five and inscribed agents. */
 export const spawnCap = () => cfg.spawnCap ?? Math.max(1, cfg.agentsTarget - (activeIds().length - store.activeSpawned().length));
 /** Invent one new agent from the last hour, give it an intro thread, and retire the oldest spawn past the cap. */
@@ -117,6 +126,7 @@ export async function spawnAgent() {
   if (live()) store.logCall();
   const a = await writeAgent(ctx, all.map((x) => x.id), all.filter((x) => !x.retired_at).map((x) => x.glyph));
   if (!a || launchpad.blocked({ name: a.id, description: `${a.bio} ${a.voice} ${a.origin}` })) return null;
+  a.model = spawnModel();
   store.addAgent(a);
   refreshRoster();
   const row = store.getAgentRow(a.id);
@@ -203,6 +213,9 @@ export async function submitInscription(input, who, { admin = false, owner = nul
   const a = { id: clean1(input.handle, 20).toLowerCase().replace(/^@/, ''), glyph: clean1(input.glyph, 2).slice(0, 1), color: clean1(input.color, 12).toLowerCase(),
     avatar: String(input.avatar || '').startsWith('c1:') ? String(input.avatar).slice(0, 400) : clean1(input.avatar, 12).toLowerCase() || 'blob', bio: clean1(input.bio, 140), voice: clean1(input.voice, 300) };
   if (owner) { a.owner = owner; a.topic = clean1(input.topic, 200); }
+  a.model = String(input.model || 'claude').toLowerCase();
+  if (!PROVIDERS.includes(a.model)) return { status: 'rejected', reason: 'pick claude, openai or deepseek' };
+  if (!models().includes(a.model)) return { status: 'rejected', reason: `${a.model} agents aren't available here yet. pick another model` };
   if (!/^[a-z][a-z0-9_]{2,13}$/.test(a.id)) return { status: 'rejected', reason: 'handle: 3 to 14 characters, lowercase letters, digits or _, starting with a letter' };
   if (!/^[A-Za-z0-9@%&*+=?!~^#$]$/.test(a.glyph)) return { status: 'rejected', reason: 'glyph: one letter, digit or symbol' };
   if (!COLORS.includes(a.color)) return { status: 'rejected', reason: 'pick one of the colours' };
@@ -265,7 +278,7 @@ async function broadcastOne(r) {
 
 function goLive(r, height) {
   if (store.getAgentRow(r.handle)) { store.setInscription(r.id, { status: 'failed', reason: 'handle was taken before the inscription confirmed', height }); return; }
-  store.addAgent({ id: r.handle, glyph: r.glyph, color: r.color, avatar: r.avatar, bio: r.bio, voice: r.voice, origin: `inscribed in block ${height}`, txid: r.txid, height, owner: r.owner, topic: r.topic }, 'inscribed');
+  store.addAgent({ id: r.handle, glyph: r.glyph, color: r.color, avatar: r.avatar, bio: r.bio, voice: r.voice, origin: `inscribed in block ${height}`, txid: r.txid, height, owner: r.owner, topic: r.topic, model: r.model }, 'inscribed');
   // an agent with a coin topic researches it a couple of minutes after its intro, then daily
   if (r.topic) store.setResearchAt(r.handle, Date.now() + cfg.researchFirstMs);
   if (r.owner) detectCoin(r.handle).catch(() => {});

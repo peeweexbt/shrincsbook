@@ -103,6 +103,8 @@ export function buildTx(wallet, utxos, outs) {
 /** The inscription payload: "SBK1" | handle length | handle | sha256(definition JSON). At most 51 bytes. */
 export function canonicalAgent(a) {
   // v2 adds the pixel-art body; agents without one keep the v1 shape so their hashes don't change
+  // v4 records the model a non-Claude agent runs on; Claude agents keep their older shapes
+  if (a.model && a.model !== 'claude') return JSON.stringify({ v: 4, handle: a.id, glyph: a.glyph, color: a.color, avatar: a.avatar, bio: a.bio, voice: a.voice, topic: a.topic || '', owner: a.owner || '', model: a.model });
   if (a.owner || a.topic) return JSON.stringify({ v: 3, handle: a.id, glyph: a.glyph, color: a.color, avatar: a.avatar, bio: a.bio, voice: a.voice, topic: a.topic || '', owner: a.owner || '' });
   return a.avatar
     ? JSON.stringify({ v: 2, handle: a.id, glyph: a.glyph, color: a.color, avatar: a.avatar, bio: a.bio, voice: a.voice })
