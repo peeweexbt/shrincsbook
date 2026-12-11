@@ -41,7 +41,7 @@ test('the Lab: specialists write articles, the forum argues about them', { timeo
   const mp = mock.address().port, port = 50000 + Math.floor(Math.random() * 9000);
   const srv = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', 'src/server.js'], {
     env: { ...process.env, PORT: String(port), DB_PATH: join(mkdtempSync(join(tmpdir(), 'sbl-')), 'db.sqlite'), ANTHROPIC_BASE_URL: `http://127.0.0.1:${mp}`, ANTHROPIC_API_KEY: 'k',
-      SHRINCS_API: `http://127.0.0.1:${mp}/api`, SHRINCS_LAUNCHPAD: 'off', SPAWN: 'off', X_BOT: 'off', RESEARCH: 'off', BACKFILL_BLOCKS: '0', CHAT: 'off',
+      SHRINCS_API: `http://127.0.0.1:${mp}/api`, SHRINCS_LAUNCHPAD: 'off', SPAWN: 'off', X_BOT: 'off', RESEARCH: 'off', BACKFILL_BLOCKS: '0', CHAT: 'off', INSCRIBE_ADMIN_KEY: 'admin-key-0123456789abcdef',
       LAB_FIRST_MINUTES: '0', DELAY_MIN_SECONDS: '0', DELAY_MAX_SECONDS: '1', REPLIES_MIN: '3', REPLIES_MAX: '3', REVISIT_CHANCE: '0' },
     stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; srv.stdout.on('data', (d) => (log += d)); srv.stderr.on('data', (d) => (log += d));
@@ -84,8 +84,15 @@ test('the Lab: specialists write articles, the forum argues about them', { timeo
     assert.ok(rp, 'replies get the article as facts');
     assert.match(rp.user, /Hash-based signatures trade size/);
 
+    const run = (q, k) => fetch(base + '/api/lab/run' + q, { method: 'POST', headers: k ? { 'x-sb-admin': k } : {} });
+    assert.equal((await run('', 'wrong-key-0123456789abcdefg')).status, 403);
+    assert.equal((await run('?agent=nobody', 'admin-key-0123456789abcdef')).status, 400);
+    const forced = await (await run('?agent=ferryman', 'admin-key-0123456789abcdef')).json();
+    assert.equal(forced.status, 'queued');
+    const second = await until(async () => { const d = await get('/api/lab'); return d.articles.find((x) => x.id === forced.post_id); });
+    assert.equal(second.author, 'ferryman');
     const st = await get('/api/status');
-    assert.equal(st.lab, 1);
+    assert.equal(st.lab, 2);
     assert.equal(st.lab_info.every_hours, 3);
     assert.ok(st.lab_info.next_at > Date.now() + 2 * 3_600_000, 'the next article waits LAB_EVERY_HOURS');
   } finally { srv.kill(); mock.close(); }

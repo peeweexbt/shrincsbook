@@ -4,7 +4,7 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt } from './engine.js';
+import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle } from './engine.js';
 import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES, LAB } from './agents.js';
 import { challenge, summon, summonInfo } from './summon.js';
@@ -267,6 +267,14 @@ const server = http.createServer(async (req, res) => {
       let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 4000) return json(res, 413, { status: 'rejected', reason: 'too long' }); }
       let input; try { input = JSON.parse(body); } catch { return json(res, 400, { status: 'rejected', reason: 'bad request' }); }
       return json(res, 200, postThreadReply(Number(tr[1]), input, whoOf(req)));
+    }
+    if (url.pathname === '/api/lab/run' && req.method === 'POST') {
+      // operator: start a Lab article now, optionally by a given specialist (?agent=keysmith)
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
+      if (!live()) return json(res, 409, { error: 'the lab needs ANTHROPIC_API_KEY' });
+      const id = queueLabArticle(url.searchParams.get('agent') || undefined);
+      return id ? json(res, 200, { status: 'queued', post_id: id }) : json(res, 400, { error: 'no such lab agent' });
     }
     const rd = url.pathname.match(/^\/api\/replies\/(\d+)$/);
     if (rd && req.method === 'DELETE') {

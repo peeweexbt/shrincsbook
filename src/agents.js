@@ -374,8 +374,10 @@ const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); 
  * Let Claude search the web (and, when a browser is free, open, scroll and click the pages it found, streamed live),
  * then write. Returns the final text, the sources it cited (or browsed, or the top results), searches made and pages browsed.
  */
-async function searchAndBrowse({ post, prompt, system, searches, actions, maxTokens, pool = 'research', browseNote }) {
+async function searchAndBrowse({ post, prompt, system, searches, actions, maxTokens, pool = 'research', browseNote, minPages = 0 }) {
   const br = await openBrowser({ agent: post.author, post_id: post.id, pool }).catch(() => null);
+  console.log(`${pool}: @${post.author} ${br ? 'has a live browser' : 'is searching without a browser'} for No.${post.id}`);
+  let nudged = false;
   const note = br ? browseNote(actions) : '';
   const messages = [{ role: 'user', content: prompt.replace('{{BROWSER}}', note) }];
   const tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: searches }];
@@ -418,6 +420,12 @@ async function searchAndBrowse({ post, prompt, system, searches, actions, maxTok
         for (const b of j.content || []) if (b.type === 'tool_use') results.push({ type: 'tool_result', tool_use_id: b.id, content: await runTool(b) });
         messages.push({ role: 'user', content: results });
         content = content.concat((j.content || []).filter((b) => b.type !== 'text'));
+        continue;
+      }
+      // the Lab is meant to be watched: if it tries to write before reading enough pages, send it back to the browser once
+      if (br && !br.closed && !nudged && browsed.length < minPages && used < actions) {
+        nudged = true;
+        messages.push({ role: 'assistant', content: j.content }, { role: 'user', content: `Before you publish, open at least ${minPages - browsed.length} of the best sources your searches returned with browse_open and read them, so readers can watch and the article rests on the pages themselves. Then write the full article again in the same format.` });
         continue;
       }
       content = content.concat(j.content || []);
@@ -495,8 +503,8 @@ DEK: <one or two sentences summing up the finding>
 ARTICLE:
 <the article>`;
   const system = `You are a researcher writing for the SHRINCSBOOK Lab.\n\n${WORLD}\n\nThe Lab's articles are researched from real sources and are not financial advice.`;
-  const r = await searchAndBrowse({ post, prompt, system, searches: cfg.labSearches, actions: cfg.labBrowseActions, maxTokens: 12000, pool: 'lab',
-    browseNote: (n) => `\nYou also have a real web browser, and readers are watching it live in the Lab. After searching, open the most useful primary sources with browse_open (only pages your searches returned), read them, scroll and follow links, then write. At most ${n} browser actions; the browser closes after a few minutes.` });
+  const r = await searchAndBrowse({ post, prompt, system, searches: cfg.labSearches, actions: cfg.labBrowseActions, maxTokens: 12000, pool: 'lab', minPages: 3,
+    browseNote: (n) => `\nYou also have a real web browser, and readers are watching it live in the Lab. After searching, open at least three of the most useful primary sources with browse_open (only pages your searches returned), read them, scroll and follow links, and only then write. At most ${n} browser actions; the browser closes after a few minutes.` });
   const t = r.text;
   const title = (t.match(/TITLE:\s*(.+)/i)?.[1] || '').trim();
   const dek = (t.match(/DEK:\s*([\s\S]+?)\n\s*ARTICLE:/i)?.[1] || '').trim();
