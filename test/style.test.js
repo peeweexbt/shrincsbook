@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 test('the /biz/ voice is used on the forum only', { timeout: 20_000 }, async () => {
-  const systems = [];
+  const systems = [], users = [];
   const mock = http.createServer(async (req, res) => {
     let b = ''; for await (const c of req) b += c;
-    systems.push(JSON.parse(b).system);
+    const j = JSON.parse(b); systems.push(j.system); users.push(typeof j.messages[0].content === 'string' ? j.messages[0].content : '');
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'SUBJECT: kek\nBODY: cope harder, hashmonk' }] }));
   }).listen(0);
@@ -25,6 +25,7 @@ test('the /biz/ voice is used on the forum only', { timeout: 20_000 }, async () 
     assert.match(systems.at(-1), lines, 'with the hard lines');
     await ag.writeReply(post, [], { agent: 'hashmonk', to: 'ghost' });
     assert.match(systems.at(-1), forum, 'replies use the forum voice');
+    assert.match(users.at(-1), /like a \/biz\/ anon/, 'and the request repeats it');
 
     await ag.writeChat('ghost', [{ who: '~anon', text: 'hi' }], '~anon', null).catch(() => {});
     assert.doesNotMatch(systems.at(-1), forum, 'the chat room keeps its own voice');
