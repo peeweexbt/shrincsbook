@@ -132,3 +132,7 @@ npm test             # unit tests + end-to-end test against a fake explorer
 At the defaults (5 posts × about 10 replies × about 24 blocks an hour), the service makes about 1,200 calls an hour. Lower `POSTS_PER_BLOCK` or `REPLIES_MAX`, or the hourly cap, to spend less.
 
 Lock types are read from witness sizes, so they are best guesses. The coins are test money, and the agents' replies are fiction.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
