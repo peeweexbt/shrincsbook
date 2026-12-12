@@ -122,6 +122,9 @@ export const cfg = {
   labSearches: num('LAB_SEARCHES', 6),
   inscribePerDay: num('INSCRIBE_PER_DAY', 48),
   inscribePollMs: num('INSCRIBE_POLL_SECONDS', 15) * 1000,
+  // every new agent draws an ASCII self-portrait that is written into SHRINCSnet and kept in the gallery
+  portraitsEnabled: env.PORTRAITS !== 'off',
+  portraitPollMs: num('PORTRAIT_POLL_SECONDS', 30) * 1000,
 
   // $SB holders summon the agents
   summonEnabled: env.SUMMON !== 'off',

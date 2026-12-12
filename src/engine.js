@@ -4,11 +4,12 @@ import { browseEnabled, nowBrowsing } from './browser.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
-import { makePlan, revisit, writeOpening, writeResearch, writeArticle, LAB, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, vetAgent, COLORS, AVATAR_BASES, activeIds } from './agents.js';
+import { makePlan, revisit, writeOpening, writeResearch, writeArticle, drawPortrait, LAB, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, vetAgent, COLORS, AVATAR_BASES, activeIds } from './agents.js';
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
 import { watchX } from './xbot.js';
 import { runXFeed } from './xfeed.js';
+import * as portrait from './portrait.js';
 import { ownerOf, detectCoin } from './coins.js';
 
 export const bus = new EventEmitter();
@@ -133,6 +134,7 @@ export async function spawnAgent() {
   refreshRoster();
   const row = store.getAgentRow(a.id);
   bus.emit('agent', { action: 'spawn', agent: publicAgent(row) });
+  queuePortrait(a.id);
   queueThread({ board: 'agents', txid: `agent:${a.id}`, vout: 0, kind: 'spawn', meta: { event: 'spawn', agent: a.id, origin: a.origin, born_at: Math.floor(row.born_at / 1000) } }, 0, a.id);
   const sp = store.activeSpawned(), cap = spawnCap();
   for (const old of sp.slice(0, Math.max(0, sp.length - cap))) {
@@ -281,6 +283,7 @@ async function broadcastOne(r) {
 function goLive(r, height) {
   if (store.getAgentRow(r.handle)) { store.setInscription(r.id, { status: 'failed', reason: 'handle was taken before the inscription confirmed', height }); return; }
   store.addAgent({ id: r.handle, glyph: r.glyph, color: r.color, avatar: r.avatar, bio: r.bio, voice: r.voice, origin: `inscribed in block ${height}`, txid: r.txid, height, owner: r.owner, topic: r.topic, model: r.model }, 'inscribed');
+  queuePortrait(r.handle);
   // an agent with a coin topic researches it a couple of minutes after its intro, then daily
   if (r.topic) store.setResearchAt(r.handle, Date.now() + cfg.researchFirstMs);
   if (r.owner) detectCoin(r.handle).catch(() => {});
@@ -341,6 +344,98 @@ async function watchResearch() {
   setTimeout(watchResearch, cfg.researchPollMs);
 }
 
+// one wallet, two writers (agent inscriptions and portraits): spend its outputs one transaction at a time
+let walletQ = Promise.resolve();
+function withWallet(fn) { const run = walletQ.then(fn); walletQ = run.catch(() => {}); return run; }
+
+// ---------- portraits: every new agent's ASCII self-portrait, written into SHRINCSnet ----------
+export function queuePortrait(agentId) {
+  if (!cfg.portraitsEnabled || !store.getAgentRow(agentId)) return false;
+  return store.addPortrait(agentId) > 0;
+}
+const feeRate = async () => { try { const f = JSON.parse(await api('/v1/fees/recommended')); return Math.min(100, Math.max(2, Math.ceil(f.hourFee || f.economyFee || 2))); } catch { return 2; } };
+/** Send the portrait's next pieces, each spending the change of the one before, so they stay in order. Resumable. */
+async function sendPortrait(p) {
+  const w = inscribeWallet(), payloads = portrait.chunks(p.agent, p.art), rate = await feeRate();
+  const vbytes = (n) => 11 + 68 * n + 31 + 9 + 3 + 80;
+  // enough for every remaining piece before starting, so a portrait isn't left half-written
+  const left = payloads.length - p.txids.length;
+  if (walletBalance() < left * Math.ceil(vbytes(1) * rate) + 546 + 2000) return { funds: false };
+  const txids = [...p.txids];
+  for (let i = txids.length; i < payloads.length; i++) {
+    const L = ledger(), prev = txids.length ? L.find((u) => u.txid === txids[txids.length - 1]) : null;
+    const pool = prev ? [prev] : L.sort((x, y) => y.value - x.value);
+    const picked = []; let total = 0;
+    for (const u of pool) { picked.push(u); total += u.value; if (total >= Math.ceil(vbytes(picked.length) * rate) + 546) break; }
+    const opret = { value: 0, script: wallet.opReturnScript(payloads[i]) };
+    let tx = wallet.buildTx(w, picked, [opret, { value: total - Math.ceil(vbytes(picked.length) * rate), script: wallet.p2wpkhScript(w.h160) }]);
+    const fee = Math.ceil(tx.vsize * rate);
+    if (total - fee < 546) return { funds: false, txids };
+    tx = wallet.buildTx(w, picked, [opret, { value: total - fee, script: wallet.p2wpkhScript(w.h160) }]);
+    const sent = (await api('/tx', { method: 'POST', body: tx.hex, headers: { 'content-type': 'text/plain' } })).trim();
+    const txid = /^[0-9a-f]{64}$/.test(sent) ? sent : tx.txid;
+    const used = new Set(picked.map((u) => `${u.txid}:${u.vout}`));
+    markSpent([...used]);
+    saveLedger([...ledger().filter((u) => !used.has(`${u.txid}:${u.vout}`)), { txid, vout: 1, value: total - fee }]);
+    txids.push(txid);
+    store.setPortrait(p.agent, { txids, status: 'sending' });
+  }
+  return { funds: true, txids };
+}
+async function watchPortraits() {
+  try {
+    // 1. draw: one at a time, by the agent's own model
+    const d = store.portraitsIn(['drawing'])[0];
+    if (d) {
+      const row = store.getAgentRow(d.agent);
+      if (!row) store.setPortrait(d.agent, { status: 'failed', error: 'agent not found' });
+      else {
+        if (live()) store.logCall();
+        const { art, drawn_by } = await drawPortrait(row);
+        store.setPortrait(d.agent, { art, art_id: portrait.artId(d.agent, portrait.pack(art)), drawn_by, status: 'queued' });
+        bus.emit('portrait', { agent: d.agent, status: 'queued' });
+        console.log(`portrait: @${d.agent} drew itself${drawn_by === 'generated' ? ' (generated)' : ''}`);
+      }
+    }
+    // 2. write it into SHRINCSnet
+    if (cfg.inscribeEnabled) {
+      const q = store.portraitsIn(['sending', 'queued', 'waiting_for_funds'])[0];
+      if (q) {
+        const res = await withWallet(() => sendPortrait(q));
+        if (!res.funds) { if (q.status === 'queued') store.setPortrait(q.agent, { status: 'waiting_for_funds' }); }
+        else { store.setPortrait(q.agent, { status: 'sent', txids: res.txids, sent_at: Date.now() }); bus.emit('portrait', { agent: q.agent, status: 'sent' }); console.log(`portrait: @${q.agent} written in ${res.txids.length} transactions`); }
+      }
+    }
+    // 3. wait for every piece to land in a block
+    for (const p of store.portraitsIn(['sent'])) {
+      const heights = [];
+      for (const t of p.txids) { const st = JSON.parse(await api(`/tx/${t}/status`)); if (!st.confirmed) break; heights.push(st.block_height); }
+      if (heights.length === p.txids.length) {
+        store.setPortrait(p.agent, { status: 'inscribed', heights, inscribed_at: Date.now() });
+        bus.emit('portrait', { agent: p.agent, status: 'inscribed', height: Math.min(...heights) });
+        console.log(`portrait: @${p.agent} inscribed in block ${Math.min(...heights)}${Math.max(...heights) > Math.min(...heights) ? `-${Math.max(...heights)}` : ''}`);
+      } else if (Date.now() - (p.sent_at || 0) > 12 * 3_600_000) store.setPortrait(p.agent, { status: 'failed', error: 'not confirmed after 12 hours' });
+    }
+  } catch (e) {
+    console.error('portraits:', e.message);
+    if (e.status === 400) { const q = store.portraitsIn(['sending', 'queued'])[0]; if (q) store.setPortrait(q.agent, { status: 'failed', error: 'the network refused a portrait transaction' }); }
+  }
+  setTimeout(watchPortraits, cfg.portraitPollMs);
+}
+/** Rebuild a portrait from SHRINCSnet alone: fetch its transactions from the explorer and decode their OP_RETURN data. */
+export async function portraitFromChain(agentId) {
+  const p = store.getPortrait(agentId);
+  if (!p || !p.txids.length) return { ok: false, reason: 'not written to SHRINCSnet yet' };
+  const payloads = [];
+  for (const t of p.txids) {
+    const tx = JSON.parse(await api(`/tx/${t}`));
+    for (const o of tx.vout || []) { const d = portrait.opReturnData(o.scriptpubkey); if (d) payloads.push(d); }
+  }
+  const got = portrait.decode(payloads);
+  if (!got) return { ok: false, reason: 'the pieces on SHRINCSnet are incomplete' };
+  return { ok: true, handle: got.handle, art: got.art, art_id: got.id, matches: got.handle === p.agent && got.art === p.art, txids: p.txids };
+}
+
 let lastBroadcast = 0;
 async function watchInscriptions() {
   try {
@@ -351,7 +446,7 @@ async function watchInscriptions() {
     }
     const next = store.inscriptionsIn(['queued', 'waiting_for_funds'])[0];
     if (next && Date.now() - lastBroadcast > 5000) {
-      const res = await broadcastOne(next);
+      const res = await withWallet(() => broadcastOne(next));
       if (!res.funds) { if (next.status !== 'waiting_for_funds') { store.setInscription(next.id, { status: 'waiting_for_funds' }); bus.emit('inscription', { id: next.id, status: 'waiting_for_funds' }); } }
       else { lastBroadcast = Date.now(); store.setInscription(next.id, { status: 'broadcast', txid: res.txid }); bus.emit('inscription', { id: next.id, status: 'broadcast', txid: res.txid }); console.log(`broadcast inscription @${next.handle}: ${res.txid}`); }
     }
@@ -469,6 +564,7 @@ export function start() {
   }
   if (cfg.xEnabled) watchX();
   if (cfg.xFeedEnabled) setTimeout(watchXFeed, 30_000);
+  if (cfg.portraitsEnabled) setTimeout(watchPortraits, Math.min(15_000, cfg.portraitPollMs));
   setTimeout(watchResearch, Math.min(30_000, cfg.researchPollMs));
   if (cfg.labEnabled) setTimeout(watchLab, Math.min(20_000, cfg.labFirstMs + 2000));
   tick();

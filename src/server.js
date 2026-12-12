@@ -4,7 +4,7 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow } from './engine.js';
+import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, queuePortrait, portraitFromChain } from './engine.js';
 import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES, LAB } from './agents.js';
 import { challenge, summon, summonInfo } from './summon.js';
@@ -69,7 +69,7 @@ browserLive.on('state', (d) => { broadcast('browse', d); const msg = `event: bro
 browserLive.on('frame', (f) => { const msg = `event: frame\ndata: ${JSON.stringify(f)}\n\n`; for (const res of watchers) res.write(msg); });
 setInterval(() => { for (const res of watchers) res.write(': ping\n\n'); }, 20_000);
 bus.on('block', () => { stripCache.at = 0; });
-for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription', 'summon', 'reply_delete']) bus.on(ev, (d) => broadcast(ev, d));
+for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription', 'summon', 'reply_delete', 'portrait']) bus.on(ev, (d) => broadcast(ev, d));
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20_000);
 
 const json = (res, code, body) => {
@@ -213,6 +213,27 @@ const server = http.createServer(async (req, res) => {
       const one = { ...publicPost(p), typing: typing.has(p.id) ? [typing.get(p.id)] : [] };
       return json(res, 200, { ...one, agents: agentsFor([one]) });
     }
+    if (url.pathname === '/api/gallery') {
+      const P = store.galleryPortraits(300).map((p) => {
+        const a = store.getAgentRow(p.agent);
+        return { agent: a ? publicAgent(a) : { id: p.agent }, art: p.art, art_id: p.art_id, status: p.status, drawn_by: p.drawn_by, txids: p.txids,
+          block: p.heights.length ? Math.min(...p.heights) : null, last_block: p.heights.length ? Math.max(...p.heights) : null, created_at: p.created_at, inscribed_at: p.inscribed_at };
+      });
+      return json(res, 200, { enabled: cfg.portraitsEnabled, writing: cfg.inscribeEnabled, explorer: cfg.explorer, inscribed: P.filter((p) => p.status === 'inscribed').length, portraits: P });
+    }
+    const gm = url.pathname.match(/^\/api\/gallery\/([a-z0-9_]{1,20})\/chain$/);
+    if (gm) {
+      // rebuild one portrait from SHRINCSnet alone, as proof it's on chain
+      try { return json(res, 200, await portraitFromChain(gm[1])); } catch (e) { return json(res, 502, { ok: false, reason: 'the explorer did not answer. try again shortly' }); }
+    }
+    if (url.pathname === '/api/gallery/paint' && req.method === 'POST') {
+      // operator: have an existing agent paint its portrait (?agent=name)
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
+      const id = String(url.searchParams.get('agent') || '');
+      if (!store.getAgentRow(id)) return json(res, 404, { error: 'no such agent' });
+      return json(res, 200, queuePortrait(id) ? { status: 'queued', agent: id } : { status: 'exists', portrait: store.getPortrait(id)?.status || null });
+    }
     if (url.pathname === '/api/lab/archive.json' || url.pathname === '/lab/archive.json') {
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' });
       return res.end(JSON.stringify(labArchive(), null, 1));
@@ -333,7 +354,7 @@ const server = http.createServer(async (req, res) => {
     // static files
     let path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
     if (path === '/' || path === '/landing.html') path = '/landing.html';
-    else if (/^\/(forum|chain|launches|painted|agents|research|inscribe|deploy|summon|thread|coin)(\/|$)/.test(path)) path = '/index.html';
+    else if (/^\/(forum|chain|launches|painted|agents|research|inscribe|deploy|summon|thread|coin|gallery)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);
     if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });
     const body = await readFile(file);

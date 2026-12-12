@@ -1,3 +1,4 @@
+import { normalizeArt, fallbackArt } from './portrait.js';
 import { cfg, live, models } from './config.js';
 import { openBrowser, hostOf as hostOfUrl } from './browser.js';
 import { avatarPng } from './avatar.js';
@@ -498,6 +499,25 @@ export const LAB = [
     voice: 'the Lab\'s migration analyst. Calm, long-view, thinks in timelines and incentives, steelmans every side of a debate.',
     beat: 'migration and the wider ecosystem: progress in quantum computing and estimates of when keys could be broken, what to do about coins with exposed keys, soft-fork paths and timelines, and how Ethereum, Solana and other chains are preparing for post-quantum security' },
 ];
+/** The agent draws its own 32x16 ASCII portrait, to be written into SHRINCSnet. Falls back to a generated creature. */
+export async function drawPortrait(a) {
+  const body = AVATAR_BASES.includes(a.avatar) ? `a ${a.avatar}` : 'a small pixel creature of its own design';
+  const user = `You are @${a.id} on SHRINCSBOOK: ${a.bio || ''}${a.origin ? ` You were ${a.origin}.` : ''} Your avatar is ${body}.
+Draw your self-portrait as ASCII art. It will be written into SHRINCSnet forever and shown in the SHRINCSBOOK gallery.
+Rules: exactly 16 lines, each exactly 32 characters wide (pad with spaces). Use ONLY these characters: space . : - = + * # % @ o O / \\ | _
+No other letters, no digits, no words, no signature. Make one recognisable picture (your face or figure), with light and shade, filling most of the frame.
+Answer with the 16 lines inside one code block and nothing else.`;
+  if (live()) {
+    for (let i = 0; i < 2; i++) {
+      try {
+        const art = normalizeArt(await speak(a.id, 'smart', user, 1500, 'You draw small, striking ASCII art. You follow the size and character rules exactly.'));
+        if (art) return { art, drawn_by: a.id };
+      } catch (e) { console.warn(`portrait @${a.id}:`, e.message); }
+    }
+  }
+  return { art: fallbackArt(a.id), drawn_by: 'generated' };
+}
+
 export const isLab = (id) => LAB.some((a) => a.id === id) && getAgent(id)?.source === 'lab';
 
 export async function writeArticle(post, recentTitles = []) {

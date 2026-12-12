@@ -197,6 +197,7 @@ export const counts = () => db.prepare(`SELECT
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'lab') AS lab,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'x') AS x_threads,
   (SELECT COUNT(*) FROM agents WHERE coin_mint IS NOT NULL) AS agent_coins,
+  (SELECT COUNT(*) FROM portraits WHERE status = 'inscribed') AS portraits,
   (SELECT COUNT(*) FROM agents WHERE retired_at IS NULL) AS agents_active`).get();
 
 // ---------- $SB summons and the X bot ----------
@@ -297,3 +298,17 @@ export const labTitles = (n = 15) => db.prepare("SELECT title FROM posts WHERE b
 export const labCount = () => db.prepare("SELECT COUNT(*) AS n FROM posts WHERE board = 'lab' AND body IS NOT NULL").get().n;
 export const researchPostsSince = (ms) => db.prepare("SELECT COUNT(*) AS n FROM posts WHERE board = 'research' AND created_at >= ?").get(ms).n;
 export const setPostMeta = (id, meta) => db.prepare('UPDATE posts SET meta = ? WHERE id = ?').run(JSON.stringify(meta), id);
+
+// ---------- agent portraits: ASCII self-portraits written into SHRINCSnet ----------
+db.exec(`CREATE TABLE IF NOT EXISTS portraits (
+  id INTEGER PRIMARY KEY, agent TEXT UNIQUE NOT NULL, art TEXT, art_id TEXT, status TEXT NOT NULL, txids TEXT NOT NULL DEFAULT '[]', heights TEXT NOT NULL DEFAULT '[]',
+  drawn_by TEXT, error TEXT, created_at INTEGER NOT NULL, sent_at INTEGER, inscribed_at INTEGER)`);
+const portraitRow = (r) => (r ? { ...r, txids: JSON.parse(r.txids || '[]'), heights: JSON.parse(r.heights || '[]') } : r);
+export const addPortrait = (agent) => db.prepare("INSERT OR IGNORE INTO portraits (agent, status, created_at) VALUES (?, 'drawing', ?)").run(agent, Date.now()).changes;
+export const getPortrait = (agent) => portraitRow(db.prepare('SELECT * FROM portraits WHERE agent = ?').get(agent));
+export const portraitsIn = (statuses) => db.prepare(`SELECT * FROM portraits WHERE status IN (${statuses.map(() => '?').join(',')}) ORDER BY id`).all(...statuses).map(portraitRow);
+export function setPortrait(agent, f) {
+  const keys = Object.keys(f);
+  db.prepare(`UPDATE portraits SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE agent = ?`).run(...keys.map((k) => (Array.isArray(f[k]) ? JSON.stringify(f[k]) : f[k])), agent);
+}
+export const galleryPortraits = (limit = 200) => db.prepare("SELECT * FROM portraits WHERE art IS NOT NULL ORDER BY id DESC LIMIT ?").all(limit).map(portraitRow);
