@@ -146,3 +146,73 @@ export function withSignature({ message, keys, required }, signer, privateKey) {
   crypto.sign(null, message, privateKey).copy(sigs, 64 * i);
   return Buffer.concat([cu16(required), sigs, message]);
 }
+
+// ---- the first buy on a paired coin ----
+export const FEE_CONFIG = '8Wf5TiAheLUqBrKXeYg2JtAFFMWtKdG2BSFgqUcPVwTt'; // Pump Fees PDA ["fee_config", pump program]
+/** pump.fun's 8 buyback fee recipient wallets (docs/FEE_RECIPIENTS.md); trades on a token-paired coin pay that wallet's quote ATA. */
+export const BUYBACK = ['5YxQFdt3Tr9zJLvkFccqXVUwhdTWJQc1fFg2YPbxvxeD', '9M4giFFMxmFGXtc3feFzRai56WbBqehoSeRE5GK7gf7', 'GXPFM2caqTtQYC2cJ5yJRi9VDkpsYZXzYdwYpGnLmtDL', '3BpXnfJaUTiwXnJNe7Ej1rcbzqTTQUvLShZaWazebsVR',
+  '5cjcW9wExnJJiqgLjq7DEG75Pm6JBgE1hNv4B2vHXUW6', 'EHAAiTxcdDwQ3U4bU6YcMsQGaekdzLS3B5SmYo46kJtL', '5eHhjP8JaYkz83CWwvGU2uMUXefd3AazWGx4gpcuEEYD', 'A7hAgCzFw14fejgCp387JUJRMNyz4j89JKnhtKU8piqW'];
+const BUY_EXACT_QUOTE_IN_V3 = Buffer.from([225, 247, 80, 30, 213, 179, 132, 136]);
+const POOL_DISC = Buffer.from([241, 154, 109, 4, 17, 177, 109, 188]);
+
+/** createAssociatedTokenAccountIdempotent: makes owner's account for mint if it is missing, paid by payer. */
+export function ataIdempotentIx(payer, owner, mint, tokenProgram) {
+  const k = (pubkey, writable = false, signer = false) => ({ pubkey, writable, signer });
+  return { program: ATA_PROGRAM, keys: [k(payer, true, true), k(ata(owner, mint, tokenProgram), true), k(owner), k(mint), k(SYSTEM), k(tokenProgram)], data: Buffer.from([1]) };
+}
+
+/** buy_exact_quote_in_v3 (docs/instructions/TRADE_V3.md): spend exactly `spend` quote units on a create_v2 coin. */
+export function buyExactQuoteInV3Ix({ mint, user, quoteMint, quoteTokenProgram, spend, minOut, buyback }) {
+  const k = (pubkey, writable = false, signer = false) => ({ pubkey, writable, signer });
+  const curve = curveOf(mint);
+  const keys = [
+    k(pda(['global'], PUMP)),
+    k(mint),
+    k(quoteMint),
+    k(TOKEN_2022),
+    k(quoteTokenProgram),
+    k(curve, true),
+    k(ata(curve, mint, TOKEN_2022), true),
+    k(ata(curve, quoteMint, quoteTokenProgram), true),
+    k(user, true, true),
+    k(ata(user, mint, TOKEN_2022), true),
+    k(ata(user, quoteMint, quoteTokenProgram), true),
+    k(pda(['user_volume_accumulator', key(user)], PUMP), true),
+    k(FEE_CONFIG),
+    k(ata(buyback, quoteMint, quoteTokenProgram), true),
+    k(SYSTEM),
+    k(pda(['__event_authority'], PUMP)),
+    k(PUMP),
+  ];
+  return { program: PUMP, keys, data: Buffer.concat([BUY_EXACT_QUOTE_IN_V3, u64le(spend), u64le(minOut)]) };
+}
+
+/** A PumpSwap pool's vaults, read from the account (pump_amm.json Pool). */
+export function parsePool(data) {
+  const b = Buffer.from(data);
+  if (b.length < 203 || !b.subarray(0, 8).equals(POOL_DISC)) return null;
+  return { base_mint: b58(b.subarray(43, 75)), quote_mint: b58(b.subarray(75, 107)), base: b58(b.subarray(139, 171)), quote: b58(b.subarray(171, 203)) };
+}
+
+const readCu16 = (b, at) => { let n = 0, s = 0, i = at; for (;;) { const x = b[i++]; n |= (x & 0x7f) << (7 * s++); if (!(x & 0x80)) break; if (s > 3) throw new Error('bad length'); } return [n, i]; };
+/** Split a wire transaction (legacy or v0) into its signatures and message, with the message's signer count and keys. */
+export function splitTx(buf) {
+  const b = Buffer.from(buf);
+  const [n, at] = readCu16(b, 0);
+  const message = b.subarray(at + 64 * n);
+  const signatures = Array.from({ length: n }, (_, i) => b.subarray(at + 64 * i, at + 64 * (i + 1)));
+  let o = message[0] & 0x80 ? 1 : 0; // v0 messages start with a version byte
+  const required = message[o];
+  const [nk, ko] = readCu16(message, o + 3);
+  const keys = Array.from({ length: nk }, (_, i) => b58(message.subarray(ko + 32 * i, ko + 32 * (i + 1))));
+  if (n !== required || ko + 32 * nk > message.length) throw new Error('malformed transaction');
+  return { signatures, message, required, keys, version: o ? 0 : 'legacy' };
+}
+
+/** A transaction with all signature slots empty, for the owner to sign. */
+export const unsigned = ({ message, required }) => Buffer.concat([cu16(required), Buffer.alloc(64 * required), message]);
+/** SystemProgram transfer, used for the Jito tip. */
+export const transferIx = (from, to, lamports) => ({ program: SYSTEM, keys: [{ pubkey: from, writable: true, signer: true }, { pubkey: to, writable: true, signer: false }], data: Buffer.concat([Buffer.from([2, 0, 0, 0]), u64le(lamports)]) });
+/** Jito's tip accounts (getTipAccounts), used when the block engine doesn't answer. */
+export const JITO_TIP = ['96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5', 'HFqU5x63VTqvQss8hp11i4wVV8bD44PvwucfZ2bU7gRe', 'Cw8CFyM9FkoMi7K7Crf6HNQqf4uEMzpKw6QNghXLvLkY', 'ADaUMid9yfUytqMBgopwjb2DTLSokTSzL1zt6iGPaS49',
+  'DfXygSm4jCyNCybVYYK6DwvWqjKee8pbDmJGcLWNDXjh', 'ADuUkR4vqLUMWXxW9gh6D6L8pMSawimctcNZ5pGwDcEt', 'DttWaMuVvTiduZRnguLF7jNxTgiMBZ1hyAumKUiL2KRL', '3AVi9Tg9Uo68tJfuvoKvqKNWKkC5wPdSSdeBnizKZ6jT'];

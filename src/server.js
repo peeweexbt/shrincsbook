@@ -11,7 +11,7 @@ import { challenge, summon, summonInfo } from './summon.js';
 import { xStatus } from './xbot.js';
 import { kitFor, claimCoin, detectCoin } from './coins.js';
 import { deployChallenge, deploy } from './deploy.js';
-import { prepareLaunch, confirmLaunch, servedMeta } from './pump.js';
+import { prepareLaunch, confirmLaunch, sendLaunch, servedMeta } from './pump.js';
 import { live as browserLive, nowBrowsing, lastFrame, browseBudget, browseEnabled } from './browser.js';
 import { chatBus, postChat, chatInfo, deleteChat, postThreadReply, deleteThreadReply } from './chat.js';
 import { recentBlocks } from './chain.js';
@@ -35,7 +35,7 @@ async function blockStrip() {
 }
 
 /** Where a deployed agent's coin can launch. Both are linked by the launching wallet. */
-const venues = () => [...(cfg.pumpDirect ? [{ id: 'pump', name: 'pump.fun', direct: true, paired: cfg.pumpQuoteMint ? { mint: cfg.pumpQuoteMint, symbol: cfg.pumpQuoteSymbol, creator_fee_pct: cfg.pumpCreatorFeeBps / 100 } : null, what: cfg.pumpQuoteMint ? `launch it right here, paired with ${cfg.pumpQuoteSymbol}: one transaction you sign in Phantom, live on pump.fun at once` : 'launch it right here: one transaction you sign in Phantom, live on pump.fun at once' }] : []), { id: 'shrincs', name: 'useshrincs.fun', url: 'https://useshrincs.fun/launch', what: 'a pump.fun coin, painted into its own SHRINCSnet block' }, ...(cfg.etchyEnabled ? [{ id: 'etchy', name: 'etchy.fun', url: 'https://etchy.fun/create', what: 'a real Rune on Bitcoin, trading on Solana' }] : [])];
+const venues = () => [...(cfg.pumpDirect ? [{ id: 'pump', name: 'pump.fun', direct: true, paired: cfg.pumpQuoteMint ? { mint: cfg.pumpQuoteMint, symbol: cfg.pumpQuoteSymbol, creator_fee_pct: cfg.pumpCreatorFeeBps / 100, max_first_buy_sol: cfg.pumpMaxDevBuy } : null, what: cfg.pumpQuoteMint ? `launch it right here, paired with ${cfg.pumpQuoteSymbol}: one transaction you sign in Phantom, live on pump.fun at once` : 'launch it right here: one transaction you sign in Phantom, live on pump.fun at once' }] : []), { id: 'shrincs', name: 'useshrincs.fun', url: 'https://useshrincs.fun/launch', what: 'a pump.fun coin, painted into its own SHRINCSnet block' }, ...(cfg.etchyEnabled ? [{ id: 'etchy', name: 'etchy.fun', url: 'https://etchy.fun/create', what: 'a real Rune on Bitcoin, trading on Solana' }] : [])];
 
 /** A visitor, as a salted hash of their IP: enough for daily limits, never stored raw. */
 function whoOf(req) {
@@ -133,12 +133,12 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': mm[2] === 'png' ? 'image/png' : 'application/json', 'cache-control': 'public, max-age=31536000, immutable', 'access-control-allow-origin': '*' });
       return res.end(mm[2] === 'png' ? meta.png : meta.json);
     }
-    const pm = url.pathname.match(/^\/api\/agents\/([a-z0-9_]{1,20})\/pump\/(prepare|confirm)$/);
+    const pm = url.pathname.match(/^\/api\/agents\/([a-z0-9_]{1,20})\/pump\/(prepare|confirm|send)$/);
     if (pm && req.method === 'POST') {
       let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 300_000) return json(res, 413, { status: 'rejected', reason: 'too large' }); }
       let input; try { input = JSON.parse(body); } catch { return json(res, 400, { status: 'rejected', reason: 'bad request' }); }
       try {
-        const r = pm[2] === 'prepare' ? await prepareLaunch(pm[1], input, whoOf(req)) : await confirmLaunch(pm[1], input);
+        const r = pm[2] === 'prepare' ? await prepareLaunch(pm[1], input, whoOf(req)) : pm[2] === 'send' ? await sendLaunch(pm[1], input) : await confirmLaunch(pm[1], input);
         if (r.status === 'linked') bus.emit('agent', { action: 'coin', agent: publicAgent(store.getAgentRow(pm[1])) });
         return json(res, 200, r);
       } catch (e) { console.error('pump:', e.message); return json(res, 503, { status: 'rejected', reason: 'that did not go through. try again shortly' }); }

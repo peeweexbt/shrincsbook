@@ -887,7 +887,7 @@ async function depLaunch(s){
     ${field('name','kName',k.name)}${field('ticker','kTicker',k.ticker)}${field('story','kStory',k.story)}
     ${field('website','kSite',k.website)}
     <p class="tt">Launch it from the wallet you signed with (${esc(depWallet?depWallet.slice(0,4)+'…'+depWallet.slice(-4):'the same wallet')}), with this name or ticker. That's how this page knows the coin is ${esc(a.id)}'s.</p>
-    <div class="venues">${(k.venues||[{id:'shrincs',name:'useshrincs.fun',url:k.launch_url,what:''}]).map(v=>v.direct?`<div class="venue direct">${v.paired?`<span class="pairtag">paired with <b>${esc(v.paired.symbol)}</b></span>`:`<label class="devbuy">first buy <input id="pumpDev" type="number" min="0" max="5" step="0.01" value="0" inputmode="decimal"> SOL</label>`}<button type="button" class="more insbtn" id="pumpGo">[ launch on pump.fun here ]</button><span class="tt">${esc(v.what||'')}. ${v.paired?`It trades against ${esc(v.paired.symbol)}, and its ${+v.paired.creator_fee_pct}% creator fee is paid to you in ${esc(v.paired.symbol)}. No first buy at launch: buy it on pump.fun right after. Costs about 0.02 SOL.`:'Costs about 0.02 SOL plus your first buy.'}</span></div><div class="tt or">or launch it on another launchpad:</div>`:`<div class="venue"><button type="button" class="more insbtn" data-venue="${esc(v.id)}" data-url="${esc(v.url)}">[ launch on ${esc(v.name)} ↗ ]</button><span class="tt">${esc(v.what||'')}${v.id==='etchy'?'. Needs a dev buy of at least 0.01 SOL, plus about 0.02 SOL and the Bitcoin etch fee.':''}</span></div>`).join('')}</div>
+    <div class="venues">${(k.venues||[{id:'shrincs',name:'useshrincs.fun',url:k.launch_url,what:''}]).map(v=>v.direct?`<div class="venue direct">${v.paired?`<span class="pairtag">paired with <b>${esc(v.paired.symbol)}</b></span>`:''}<label class="devbuy">first buy <input id="pumpDev" type="number" min="0" max="${+(v.paired&&v.paired.max_first_buy_sol)||5}" step="0.01" value="0" inputmode="decimal"> SOL</label><button type="button" class="more insbtn" id="pumpGo">[ launch on pump.fun here ]</button><span class="tt">${esc(v.what||'')}. ${v.paired?`It trades against ${esc(v.paired.symbol)}, and its ${+v.paired.creator_fee_pct}% creator fee is paid to you in ${esc(v.paired.symbol)}. A first buy is optional: your SOL is swapped to ${esc(v.paired.symbol)} and spent on your coin in the same moment it's created, all approved at once in Phantom. Costs about 0.02 SOL plus your first buy.`:'Costs about 0.02 SOL plus your first buy.'}</span></div><div class="tt or">or launch it on another launchpad:</div>`:`<div class="venue"><button type="button" class="more insbtn" data-venue="${esc(v.id)}" data-url="${esc(v.url)}">[ launch on ${esc(v.name)} ↗ ]</button><span class="tt">${esc(v.what||'')}${v.id==='etchy'?'. Needs a dev buy of at least 0.01 SOL, plus about 0.02 SOL and the Bitcoin etch fee.':''}</span></div>`).join('')}</div>
     <div id="depCoin" class="tt" aria-live="polite"></div></div></div>`,'depLaunch'));
   $('depLaunch').querySelectorAll('[data-cp]').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText($(b.dataset.cp).textContent);b.textContent='[ copied ]'}catch(e){b.textContent='[ select it ]'}setTimeout(()=>b.textContent='[ copy ]',1500)});
   if($('pumpGo'))$('pumpGo').onclick=()=>pumpLaunch(a.id,url);
@@ -1074,11 +1074,23 @@ async function pumpLaunch(id,logo){
     say('building the pump.fun transaction…');
     const r=await (await fetch('/api/agents/'+encodeURIComponent(id)+'/pump/prepare',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({wallet:depWallet,dev_buy_sol:dev,logo})})).json();
     if(r.status!=='sign'){say(esc(r.reason||'that did not go through.'));go.disabled=false;return}
-    const W=await web3();
-    const tx=W.VersionedTransaction.deserialize(Uint8Array.from(atob(r.transaction),c=>c.charCodeAt(0)));
-    say(`approve the launch of $${esc(r.symbol)} in Phantom${r.paired?`, paired with ${esc(r.paired)}`:dev?` (first buy ${dev} SOL)`:''}…`);
-    const sent=await p.signAndSendTransaction(tx);
-    const signature=typeof sent==='string'?sent:sent.signature;
+    const W=await web3(),de=b=>W.VersionedTransaction.deserialize(Uint8Array.from(atob(b),c=>c.charCodeAt(0)));
+    let signature;
+    if(r.transactions){
+      // first buy on a paired coin: swap, create and buy, approved once and sent as one bundle (all land or none do)
+      say(`approve the 3 steps in Phantom: swap ${dev} SOL to ${esc(r.paired)}, launch $${esc(r.symbol)}, buy it with that ${esc(r.paired)}. Phantom may say the last step can't be checked yet: it only works right after the launch, and all three land together or not at all.`);
+      const signed=await p.signAllTransactions(r.transactions.map(de));
+      const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)};
+      say(`launching $${esc(r.symbol)} with your first buy… (keep this page open, up to a minute)`);
+      const s2=await (await fetch('/api/agents/'+encodeURIComponent(id)+'/pump/send',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mint:r.mint,transactions:signed.map(t=>b64(t.serialize()))})})).json();
+      if(s2.status!=='sent'){say(esc(s2.reason||'that did not go through.'));go.disabled=false;return}
+      signature=s2.signature;
+    }else{
+      const tx=de(r.transaction);
+      say(`approve the launch of $${esc(r.symbol)} in Phantom${r.paired?`, paired with ${esc(r.paired)}`:dev?` (first buy ${dev} SOL)`:''}…`);
+      const sent=await p.signAndSendTransaction(tx);
+      signature=typeof sent==='string'?sent:sent.signature;
+    }
     try{localStorage.setItem('sb-pump',JSON.stringify({id,mint:r.mint,signature}))}catch(e){}
     pumpWatch(id,r.mint,signature,Date.now());
   }catch(e){say(/reject|cancel|denied/i.test(String(e&&e.message))?'the launch was cancelled in Phantom. nothing was created.':'the launch did not go through: '+esc(String(e&&e.message||e).slice(0,140)));go.disabled=false}

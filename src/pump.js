@@ -6,7 +6,7 @@ import * as store from './db.js';
 import { cfg } from './config.js';
 import { b58decode, isAddress } from './solana.js';
 import { kitFor, tickerFor } from './coins.js';
-import { PUMP, PUMP_SWAP, TOKEN, TOKEN_2022, WSOL, curveOf, parseCurve, pda, ata, createV2Ix, computeIxs, compile, withSignature } from './pumptx.js';
+import { PUMP, PUMP_SWAP, TOKEN, TOKEN_2022, WSOL, BUYBACK, curveOf, parseCurve, parsePool, pda, ata, createV2Ix, computeIxs, compile, withSignature, ataIdempotentIx, buyExactQuoteInV3Ix, splitTx, unsigned, transferIx, JITO_TIP } from './pumptx.js';
 
 const ALPHA = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 export function b58encode(buf) {
@@ -90,8 +90,8 @@ export async function prepareLaunch(handle, input, who) {
   const wallet = String(input?.wallet || '');
   if (!isAddress(wallet) || wallet !== a.owner) return { status: 'rejected', reason: `connect the wallet that deployed @${a.id}` };
   const dev = Number(input?.dev_buy_sol ?? 0);
-  if (cfg.pumpQuoteMint && dev) return { status: 'rejected', reason: `coins paired with ${cfg.pumpQuoteSymbol} launch without a first buy. buy it on pump.fun right after` };
   if (!Number.isFinite(dev) || dev < 0 || dev > cfg.pumpMaxDevBuy) return { status: 'rejected', reason: `the first buy can be 0 to ${cfg.pumpMaxDevBuy} SOL` };
+  if (dev > 0 && dev < 0.001) return { status: 'rejected', reason: 'the first buy has to be at least 0.001 SOL, or 0' };
   const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(input?.logo || ''));
   const png = m ? Buffer.from(m[1], 'base64') : null;
   if (!png || png.length < 60 || png.length > 200_000 || !png.subarray(0, 8).equals(PNG)) return { status: 'rejected', reason: 'the logo did not come through. reload and try again' };
@@ -104,13 +104,19 @@ export async function prepareLaunch(handle, input, who) {
   let uri;
   try { uri = await metadataUri(mint.address, meta, png); } catch (e) { console.error('pump metadata:', e.message); return { status: 'rejected', reason: 'could not store the coin\'s logo. try again shortly' }; }
   if (cfg.pumpQuoteMint) {
-    // paired launch: our own create_v2, quoted in the pump coin
-    let signed;
-    try { signed = await buildPaired({ wallet, mint, name: meta.name, symbol: meta.symbol, uri }); }
+    // paired launch: our own create_v2, quoted in the pump coin; a first buy swaps SOL to the quote coin first
+    let built;
+    try { built = await buildPaired({ wallet, mint, name: meta.name, symbol: meta.symbol, uri, devLamports: Math.round(dev * 1e9) }); }
     catch (e) { console.error('pump paired prepare:', e.message); return { status: 'rejected', reason: e.public || 'could not build the launch transaction. try again shortly' }; }
     store.putPumpLaunch(mint.address, a.id, wallet);
-    console.log(`pump: prepared $${meta.symbol} (${mint.address}) for @${a.id}, paired with ${cfg.pumpQuoteSymbol}`);
-    return { status: 'sign', mint: mint.address, transaction: signed.toString('base64'), name: meta.name, symbol: meta.symbol, dev_buy_sol: 0, paired: cfg.pumpQuoteSymbol };
+    const sym = cfg.pumpQuoteSymbol, base = { status: 'sign', mint: mint.address, name: meta.name, symbol: meta.symbol, dev_buy_sol: dev, paired: sym };
+    if (!built.swap) {
+      console.log(`pump: prepared $${meta.symbol} (${mint.address}) for @${a.id}, paired with ${sym}`);
+      return { ...base, transaction: built.launch.toString('base64') };
+    }
+    pendingSends.set(mint.address, { handle: a.id, messages: [built.swap, built.launch, built.buy].map((t) => splitTx(t).message), at: Date.now() });
+    console.log(`pump: prepared $${meta.symbol} (${mint.address}) for @${a.id}, paired with ${sym}, first buy ${dev} SOL -> ${built.quoteIn} ${sym} units`);
+    return { ...base, transactions: [built.swap, built.launch, built.buy].map((t) => t.toString('base64')), quote_in: built.quoteIn };
   }
   let raw;
   try {
@@ -154,28 +160,106 @@ export async function quoteInfo(qmint) {
   if (curve.complete) {
     // migrated to PumpSwap: its canonical pool and vaults
     const qq = curve.quote_mint === '11111111111111111111111111111111' ? WSOL : curve.quote_mint;
-    const qqacct = qq === WSOL ? { owner: TOKEN } : await account(qq);
     const creator = pda(['pool-authority', Buffer.from(require58(qmint))], PUMP);
     const pool = pda(['pool', Buffer.from([0, 0]), require58(creator), require58(qmint), require58(qq)], PUMP_SWAP);
     const pacct = await account(pool);
-    if (!pacct || pacct.owner !== PUMP_SWAP) throw fail('quote pool not found', `${cfg.pumpQuoteSymbol} has finished its curve but its pool isn't open yet. try again shortly`);
-    q.pool = { pool, base: ata(pool, qmint, tokenProgram), quote: ata(pool, qq, qqacct.owner) };
+    const pinfo = pacct && pacct.owner === PUMP_SWAP ? parsePool(Buffer.from(pacct.data[0], 'base64')) : null;
+    if (!pinfo) throw fail('quote pool not found', `${cfg.pumpQuoteSymbol} has finished its curve but its pool isn't open yet. try again shortly`);
+    q.pool = { pool, base: pinfo.base, quote: pinfo.quote };
   }
   return q;
 }
 const require58 = (a) => { const k = b58decode(a); if (!k || k.length !== 32) throw new Error(`bad address ${a}`); return k; };
 
-/** Build and co-sign the paired create transaction; the owner pays and signs second in Phantom. */
-export async function buildPaired({ wallet, mint, name, symbol, uri }) {
+/** Ask Jupiter for a SOL -> quote-coin swap the owner signs; returns the transaction and the least it will deliver. */
+async function jupiterSwap(wallet, lamports) {
+  const headers = { accept: 'application/json', ...(cfg.jupiterKey ? { 'x-api-key': cfg.jupiterKey } : {}) };
+  const qs = new URLSearchParams({ inputMint: WSOL, outputMint: cfg.pumpQuoteMint, amount: String(lamports), slippageBps: String(cfg.pumpSwapSlippageBps) });
+  let quote, swap;
+  try {
+    const qr = await fetch(`${cfg.jupiterApi}/quote?${qs}`, { headers, signal: AbortSignal.timeout(15_000) });
+    quote = await qr.json();
+    if (!qr.ok || !quote?.otherAmountThreshold) throw new Error(`jupiter quote ${qr.status}: ${JSON.stringify(quote).slice(0, 200)}`);
+    const sr = await fetch(`${cfg.jupiterApi}/swap`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, signal: AbortSignal.timeout(20_000),
+      body: JSON.stringify({ quoteResponse: quote, userPublicKey: wallet, wrapAndUnwrapSol: true, dynamicComputeUnitLimit: true,
+        prioritizationFeeLamports: { priorityLevelWithMaxLamports: { maxLamports: 1_000_000, priorityLevel: 'high' } } }) });
+    swap = await sr.json();
+    if (!sr.ok || !swap?.swapTransaction) throw new Error(`jupiter swap ${sr.status}: ${JSON.stringify(swap).slice(0, 200)}`);
+  } catch (e) { throw fail(e.message, `couldn't find a route from SOL to ${cfg.pumpQuoteSymbol} right now. try again shortly, or launch with no first buy`); }
+  const tx = Buffer.from(swap.swapTransaction, 'base64');
+  const t = splitTx(tx);
+  // only hand over a swap the owner alone signs and pays for
+  if (t.required !== 1 || t.keys[0] !== wallet) throw fail('jupiter swap has unexpected signers', `the SOL to ${cfg.pumpQuoteSymbol} swap did not look right, so it was not used`);
+  const quoteIn = BigInt(quote.otherAmountThreshold);
+  if (quoteIn <= 0n) throw fail('jupiter min out is 0', 'that first buy is too small to swap. try a bit more SOL');
+  return { tx, quoteIn };
+}
+
+/** Build and co-sign the paired create transaction (plus its first buy); the owner pays and signs in Phantom. */
+export async function buildPaired({ wallet, mint, name, symbol, uri, devLamports = 0 }) {
   const quote = await quoteInfo(cfg.pumpQuoteMint);
+  const swap = devLamports > 0 ? await jupiterSwap(wallet, devLamports) : null;
   const { blockhash } = (await rpc('getLatestBlockhash', [{ commitment: 'confirmed' }]))?.value || {};
   if (!blockhash) throw fail('no blockhash', 'Solana did not answer. try again shortly');
   const units = cfg.pumpComputeUnits, micro = Math.round((cfg.pumpPriorityFee * 1e9 * 1e6) / units);
-  const ixs = [...computeIxs(units, micro), createV2Ix({ mint: mint.address, user: wallet, name, symbol, uri, creatorFeeBps: cfg.pumpCreatorFeeBps, quote })];
-  const msg = compile(ixs, wallet, blockhash);
-  const tx = withSignature(msg, mint.address, mint.privateKey);
-  if (tx.length > 1232) throw fail(`transaction is ${tx.length} bytes`, 'the launch transaction came out too big. try a shorter name');
-  return tx;
+  const msg = compile([...computeIxs(units, micro), createV2Ix({ mint: mint.address, user: wallet, name, symbol, uri, creatorFeeBps: cfg.pumpCreatorFeeBps, quote })], wallet, blockhash);
+  const launch = withSignature(msg, mint.address, mint.privateKey);
+  if (launch.length > 1232) throw fail(`transaction is ${launch.length} bytes`, 'the launch transaction came out too big. try a shorter name');
+  if (!swap) return { launch, swap: null, buy: null, quoteIn: null };
+  // the first buy, in its own transaction right after the create (same bundle, so nobody gets in between):
+  // spend the swap's guaranteed minimum of the quote coin on the new coin, and tip Jito
+  const buyback = BUYBACK[crypto.randomInt(BUYBACK.length)], tips = await tipAccounts();
+  const bunits = 160_000, bmicro = Math.round((cfg.pumpPriorityFee * 1e9 * 1e6) / bunits);
+  const bmsg = compile([...computeIxs(bunits, bmicro),
+    ataIdempotentIx(wallet, wallet, mint.address, TOKEN_2022), ataIdempotentIx(wallet, buyback, quote.mint, quote.tokenProgram),
+    buyExactQuoteInV3Ix({ mint: mint.address, user: wallet, quoteMint: quote.mint, quoteTokenProgram: quote.tokenProgram, spend: swap.quoteIn, minOut: 1n, buyback }),
+    transferIx(wallet, tips[crypto.randomInt(tips.length)], Math.round(cfg.jitoTipSol * 1e9))], wallet, blockhash);
+  return { launch, swap: swap.tx, buy: unsigned(bmsg), quoteIn: String(swap.quoteIn) };
+}
+
+let tipCache = null;
+async function tipAccounts() {
+  if (tipCache) return tipCache;
+  try {
+    const r = await fetch(`${cfg.jitoUrl}/api/v1/getTipAccounts`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(5_000), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getTipAccounts', params: [] }) });
+    const list = (await r.json())?.result;
+    if (Array.isArray(list) && list.length && list.every(isAddress)) return (tipCache = list);
+  } catch {}
+  return JITO_TIP;
+}
+
+/** The owner signed the swap, the create and the first buy: send them to Jito as one bundle until they land or expire. */
+const pendingSends = new Map(); // mint -> { handle, messages, at }
+export const _pendingSends = pendingSends; // for tests
+export async function sendLaunch(handle, input) {
+  const mint = String(input?.mint || ''), p = pendingSends.get(mint);
+  for (const [m, v] of pendingSends) if (Date.now() - v.at > 10 * 60_000) pendingSends.delete(m);
+  if (!p || p.handle !== handle) return { status: 'rejected', reason: 'that launch was not prepared here, or it expired. start again' };
+  const txs = Array.isArray(input?.transactions) ? input.transactions.map((t) => Buffer.from(String(t), 'base64')) : [];
+  let parts;
+  try { parts = txs.map(splitTx); } catch { return { status: 'rejected', reason: 'those transactions did not come through. start again' }; }
+  // only relay exactly what was prepared, fully signed
+  if (parts.length !== p.messages.length || parts.some((t, i) => !t.message.equals(p.messages[i]) || t.signatures.some((s) => s.every((x) => x === 0))))
+    return { status: 'rejected', reason: 'those are not the transactions prepared for this launch. start again' };
+  pendingSends.delete(mint);
+  const sigs = parts.map((t) => b58encode(t.signatures[0])), bundle = txs.map((t) => t.toString('base64'));
+  const t0 = Date.now();
+  let lastErr = '';
+  while (Date.now() - t0 < 75_000) {
+    try {
+      const r = await fetch(`${cfg.jitoUrl}/api/v1/bundles`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'sendBundle', params: [bundle, { encoding: 'base64' }] }) });
+      const j = await r.json().catch(() => null);
+      if (j?.error) lastErr = j.error.message || JSON.stringify(j.error);
+    } catch (e) { lastErr = e.message; }
+    await new Promise((r) => setTimeout(r, 2500));
+    let st = null; try { st = (await rpc('getSignatureStatuses', [sigs]))?.value; } catch {}
+    const launch = st?.[1];
+    if (launch?.err) return { status: 'rejected', reason: 'the launch failed on Solana. nothing was created or spent' };
+    if (launch && ['confirmed', 'finalized'].includes(launch.confirmationStatus)) return { status: 'sent', signature: sigs[1], signatures: sigs };
+  }
+  console.error('pump bundle did not land:', lastErr);
+  return { status: 'rejected', reason: 'the launch did not land in time, so nothing was created and none of your SOL was spent. try again' };
 }
 
 async function rpc(method, params) {

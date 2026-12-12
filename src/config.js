@@ -31,6 +31,13 @@ export const cfg = {
   pumpQuoteSymbol: env.PUMP_QUOTE_SYMBOL || '$SB',
   pumpCreatorFeeBps: num('PUMP_CREATOR_FEE_BPS', 100),
   pumpComputeUnits: num('PUMP_COMPUTE_UNITS', 300000),
+  // a first buy on a paired coin: Jupiter swaps the SOL to the quote coin, then the launch transaction spends it on the new coin
+  jupiterKey: env.JUPITER_API_KEY || '',
+  jupiterApi: (env.JUPITER_API || (env.JUPITER_API_KEY ? 'https://api.jup.ag/swap/v1' : 'https://lite-api.jup.ag/swap/v1')).replace(/\/$/, ''),
+  pumpSwapSlippageBps: num('PUMP_SWAP_SLIPPAGE_BPS', 500),
+  // the swap, the create and the first buy go out as one Jito bundle: all three land together or none do
+  jitoUrl: (env.JITO_URL || 'https://mainnet.block-engine.jito.wtf').replace(/\/$/, ''),
+  jitoTipSol: num('JITO_TIP_SOL', 0.0002),
   pinataJwt: env.PINATA_JWT || '',
 
   // Browserbase: research agents browse in a real browser, streamed live on the site
