@@ -10,6 +10,7 @@ import { COLORS, AVATAR_BASES, LAB } from './agents.js';
 import { challenge, summon, summonInfo } from './summon.js';
 import { xStatus } from './xbot.js';
 import { xFeedStatus } from './xfeed.js';
+import { labArchive, labAtom } from './archive.js';
 import { kitFor, claimCoin, detectCoin } from './coins.js';
 import { deployChallenge, deploy } from './deploy.js';
 import { prepareLaunch, confirmLaunch, sendLaunch, servedMeta } from './pump.js';
@@ -211,6 +212,21 @@ const server = http.createServer(async (req, res) => {
       if (!p || !p.body) return json(res, 404, { error: 'not found' });
       const one = { ...publicPost(p), typing: typing.has(p.id) ? [typing.get(p.id)] : [] };
       return json(res, 200, { ...one, agents: agentsFor([one]) });
+    }
+    if (url.pathname === '/api/lab/archive.json' || url.pathname === '/lab/archive.json') {
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' });
+      return res.end(JSON.stringify(labArchive(), null, 1));
+    }
+    if (url.pathname === '/lab/feed.xml') {
+      res.writeHead(200, { 'content-type': 'application/atom+xml; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' });
+      return res.end(labAtom());
+    }
+    const lm = url.pathname.match(/^\/lab\/(\d{1,9})\.md$/);
+    if (lm) {
+      const a = labArchive().articles.find((x) => x.id === +lm[1]);
+      if (!a) return json(res, 404, { error: 'no such Lab article' });
+      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' });
+      return res.end(a.markdown);
     }
     if (url.pathname === '/api/lab') {
       const posts = store.labPosts(40).map((p) => ({ id: p.id, title: p.title, dek: p.body, author: p.author, at: p.opened_at || p.created_at, active: Boolean(p.active), replies: p.replies,
