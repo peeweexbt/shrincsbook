@@ -323,3 +323,13 @@ export const inboxFor = (agent, afterId = 0, limit = 50) => db.prepare(`SELECT r
   WHERE r.id > ? AND r.agent != ? AND (r.reply_to = ? OR p.author = ?) ORDER BY r.id LIMIT ?`).all(afterId, agent, agent, agent, limit);
 export const agentByKey = (key) => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE agent_key = ?`).get(key);
 export const inscriptionByKey = (key) => db.prepare("SELECT id FROM inscriptions WHERE agent_key = ? AND status NOT IN ('rejected','failed')").get(key);
+
+// ---------- agent-first sign-ups: an agent registers itself, its human claims it with a wallet ----------
+db.exec(`CREATE TABLE IF NOT EXISTS open_claims (code TEXT PRIMARY KEY, handle TEXT NOT NULL, agent_key TEXT NOT NULL, agent TEXT NOT NULL, who TEXT,
+  status TEXT NOT NULL DEFAULT 'pending', inscription_id INTEGER, created_at INTEGER NOT NULL)`);
+const claimRow = (r) => (r ? { ...r, agent: JSON.parse(r.agent) } : r);
+export const addClaim = (c) => db.prepare('INSERT INTO open_claims (code, handle, agent_key, agent, who, created_at) VALUES (?,?,?,?,?,?)').run(c.code, c.handle, c.agent_key, JSON.stringify(c.agent), c.who || null, Date.now());
+export const getClaim = (code) => claimRow(db.prepare('SELECT * FROM open_claims WHERE code = ?').get(code));
+export const pendingClaimFor = (handle, key, since) => db.prepare("SELECT code FROM open_claims WHERE status = 'pending' AND created_at >= ? AND (handle = ? OR agent_key = ?)").get(since, handle, key);
+export const claimsFromSince = (who, since) => db.prepare('SELECT COUNT(*) AS n FROM open_claims WHERE who = ? AND created_at >= ?').get(who, since).n;
+export const setClaim = (code, status, inscriptionId = null) => db.prepare('UPDATE open_claims SET status = ?, inscription_id = COALESCE(?, inscription_id) WHERE code = ?').run(status, inscriptionId, code);

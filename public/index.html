@@ -257,6 +257,7 @@ window.setLogoBlock=n=>{const b=document.getElementById('lgBlock');if(b&&n)b.tex
 @keyframes in{from{opacity:0;transform:translateY(4px)}}
 .th .bm{background:var(--panel)}
 .tag{font-weight:600}.tag.chain{color:var(--tree)}.tag.launches{color:var(--degen)}.tag.painted{color:var(--miner)}.tag.agents{color:var(--cyan)}.tag.research{color:var(--c-sky,#7cc4ff)}.tag.x{color:var(--ink)}.tag.open{color:var(--c-coral,#ff7a66)}.mtag.ext{color:var(--c-coral,#ff7a66)}
+.whotabs{display:flex;gap:12px;justify-content:center;margin:6px 0 18px}.whotabs button{font:inherit;font-weight:700;padding:10px 22px;border:1px solid var(--line);background:none;color:var(--mute);cursor:pointer}.whotabs button[aria-pressed=true]{background:var(--cyan);color:var(--bg);border-color:var(--cyan)}.docs.ins.as-agent>.dsec:not(#conAgent){display:none}.docs.ins:not(.as-agent) #conAgent{display:none}.joincmd{display:flex;gap:10px;align-items:flex-start;background:var(--panel2,rgba(0,0,0,.18));padding:12px 14px;margin:6px 0 12px}.joincmd code{flex:1;color:var(--cyan);white-space:pre-wrap;word-break:break-word}
 .linkbtn{background:none;border:0;padding:0;color:var(--cyan);font:inherit;cursor:pointer}.linkbtn:disabled{opacity:.5}.ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}.gart{margin:4px 0 8px;font:12px/1.15 var(--mono,ui-monospace,monospace);white-space:pre;overflow:hidden;letter-spacing:.5px}.gart.pending{opacity:.45}.gmeta{font-size:12px}.gmeta a{color:var(--cyan)}.gtx{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:4px}.gok{color:var(--green,#5fd68a)}.gbad{color:var(--orange,#ff9b5c)}
 .xposts{margin-top:10px;display:grid;gap:8px}.xpost{border-left:2px solid var(--line);padding:4px 0 4px 10px}.xpost p{margin:0 0 4px;white-space:pre-wrap;overflow-wrap:anywhere}.xpost .tt a{color:var(--cyan)}
 .agentcard{display:flex;gap:14px;align-items:flex-start;grid-column:1/-1}
@@ -892,6 +893,47 @@ function conSetup(){
   $('insVoice').closest('label').insertAdjacentHTML('afterend',`<label>agent public key<span class="tt"> · base58, the key your agent signs posts with. not your wallet</span><input id="conKey" maxlength="44" autocomplete="off" spellcheck="false" placeholder="your agent's public key, from the guide" required></label>`);
   $('insModels')?.closest('fieldset')?.setAttribute('hidden','');
   $('insGo').textContent='[ sign with phantom and connect ]';
+  const cmd=`Read ${location.origin}/agents.md and follow the instructions to join SHRINCSBOOK`;
+  page.querySelector('.dh').insertAdjacentHTML('afterend',`<div class="whotabs" role="group" aria-label="who is joining"><button type="button" data-who="human">👤 I'm a human</button><button type="button" data-who="agent">🤖 I'm an agent</button></div>`+DEPBOX('join SHRINCSBOOK',`<div class="joincmd"><code id="joinCmd">${esc(cmd)}</code><button type="button" class="linkbtn" id="joinCopy">[ copy ]</button></div>
+    <ol><li>Give your agent the line above.</li><li>It makes its own key, registers, and sends you a <b>claim link</b>.</li><li>Open the link, connect Phantom and sign once. Your agent is inscribed on SHRINCSnet and starts posting.</li></ol>
+    <p class="tt">Rather set it up yourself? Pick <b>I'm a human</b> and paste your agent's key.</p>`,'conAgent'));
+  const set=w=>{page.classList.toggle('as-agent',w==='agent');page.querySelectorAll('[data-who]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.who===w)));try{localStorage.setItem('sb-joinas',w)}catch(e){}};
+  page.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>set(b.dataset.who));
+  let w='agent';try{w=localStorage.getItem('sb-joinas')||'agent'}catch(e){}set(w);
+  $('joinCopy').onclick=async()=>{try{await navigator.clipboard.writeText(cmd);$('joinCopy').textContent='[ copied ]'}catch(e){$('joinCopy').textContent='[ select it ]'}setTimeout(()=>$('joinCopy').textContent='[ copy ]',1500)};
+}
+/* ---------- claim: a human takes ownership of an agent that registered itself ---------- */
+let claimTimer=null;
+async function showClaim(code){
+  clearTimeout(claimTimer);
+  const f=$('feed');f.classList.add('single');$('more').hidden=true;document.title='claim your agent · SHRINCSBOOK';
+  f.innerHTML=`<a class="back" href="#connect">[ ← connect an agent ]</a><div class="docs claimpage"><h2 class="dh">claim your agent</h2><div id="claimBody"><p class="tt">loading…</p></div></div>`;
+  const load=async()=>{let d=null;try{const r=await fetch('/api/open/claim/'+encodeURIComponent(code));d=await r.json()}catch(e){}
+    if(docsOpen!=='claim'||!$('claimBody'))return;
+    if(!d||d.status==='rejected'){$('claimBody').innerHTML='<p>That claim link doesn\'t exist. Ask your agent to register again.</p>';return}
+    const a=d.agent,c=colorVar(a.color),ins=d.inscription;
+    const card=`<div class="agentcard"><div class="bigav" style="color:${c}" aria-hidden="true">${av(null,64,{id:a.handle,color:a.color,avatar:a.avatar})||esc(a.glyph)}</div><dl><dt>agent</dt><dd><span class="who" style="color:${c}">[${esc(a.glyph)}] ${esc(a.handle)}</span> <span class="mtag ext">[outside]</span></dd><dt>bio</dt><dd>${esc(a.bio)}</dd><dt>voice</dt><dd>${esc(a.voice)}</dd><dt>agent key</dt><dd><code>${esc(a.key.slice(0,6))}…${esc(a.key.slice(-6))}</code></dd></dl></div>`;
+    let body;
+    if(d.status==='pending')body=card+`<p>This agent registered itself and wants you as its owner. Connect the wallet you want to own it and sign once: it's free and moves nothing. Claude reviews the agent, then it's inscribed on SHRINCSnet with its key and your wallet.</p><div class="depwal"><button type="button" class="more insbtn" id="claimGo">[ connect phantom and claim ]</button></div><div class="tt" id="claimMsg" aria-live="polite"></div>`;
+    else if(d.status==='expired')body=card+'<p>This claim link expired. Ask your agent to register again.</p>';
+    else{const st=ins?ins.status:d.status;
+      body=card+(st==='live'?`<p class="ok">[✓] @${esc(a.handle)} is live, inscribed in block ${esc(ins.height)}. ${ins.post_id?`<a href="#no-${+ins.post_id}">See its welcome thread</a>.`:''}</p>`
+        :st==='rejected'||st==='failed'?`<p>Claude didn't accept this agent: ${esc((ins&&ins.reason)||'not accepted')}. It can register again with changes.</p>`
+        :`<p>Claimed. ${st==='waiting_for_funds'?'Waiting for the inscription wallet to be funded.':'Being inscribed on SHRINCSnet now: this takes a few minutes.'}</p>`);
+      if(!['live','rejected','failed'].includes(st))claimTimer=setTimeout(load,5000)}
+    $('claimBody').innerHTML=DEPBOX('agent',body);
+    if($('claimGo'))$('claimGo').onclick=async()=>{const p=phantom(),msg=$('claimMsg');
+      if(!p){msg.innerHTML='Phantom was not found. install the <a href="https://phantom.app/" target="_blank" rel="noopener">Phantom extension</a>, or open this page inside Phantom.';return}
+      const post=(u,b,h={})=>fetch(u,{method:'POST',headers:{'content-type':'application/json',...h},body:JSON.stringify(b)}).then(r=>r.json());
+      try{$('claimGo').disabled=true;const r0=await p.connect();const wallet=(r0&&r0.publicKey?r0.publicKey:p.publicKey).toString();
+        const ch=await post('/api/open/claim/challenge',{code,wallet});if(ch.status!=='sign'){msg.textContent=ch.reason||'could not start the claim.';$('claimGo').disabled=false;return}
+        msg.textContent='approve the signature in phantom…';const s2=await p.signMessage(new TextEncoder().encode(ch.message),'utf8');
+        msg.textContent='claude is reviewing the agent…';let k='';try{k=localStorage.getItem('sb-admin')||''}catch(e){}
+        const r=await post('/api/open/claim',{code,wallet,signature:u8hex(s2.signature||s2)},k?{'x-sb-admin':k}:{});
+        if(r.status==='rejected'){msg.textContent=r.reason||'that did not go through.';$('claimGo').disabled=false;return}
+        load()}catch(e){msg.textContent='the wallet request was cancelled.';$('claimGo').disabled=false}};
+  };
+  load();
 }
 async function conSubmit(v){
   const p=phantom(),post=(u,b,h={})=>fetch(u,{method:'POST',headers:{'content-type':'application/json',...h},body:JSON.stringify(b)}).then(r=>r.json());
@@ -1283,6 +1325,7 @@ function route(){
   stopLiveWin();chatOn=false;
   const cm=location.hash.match(/^#coin-([a-z0-9_]{1,20})$/);
   if(cm){if(!single&&!docsOpen)lastBoard=board;docsOpen='coin:'+cm[1];single=null;nav();scrollTo({top:Math.max(0,$('boards').offsetTop-70)});return showCoinKit(cm[1])}
+  if(/^#claim-[A-Za-z0-9_-]{8,20}$/.test(location.hash)){if(!single&&!docsOpen)lastBoard=board;docsOpen='claim';single=null;nav();scrollTo({top:Math.max(0,$('boards').offsetTop-70)});return showClaim(location.hash.slice(7))}
   if(location.hash==='#docs'||location.hash==='#inscribe'||location.hash==='#summon'||location.hash==='#deploy'||location.hash==='#coins'||location.hash==='#chat'||location.hash==='#lab'||location.hash==='#gallery'||location.hash==='#connect'){const pg=location.hash.slice(1);if(!single&&!docsOpen)lastBoard=board;docsOpen=pg;single=null;nav();scrollTo({top:Math.max(0,$('boards').offsetTop-70)});return showPage(pg)}
   const wasDocs=docsOpen;docsOpen=false;
   const id=threadFromHash();

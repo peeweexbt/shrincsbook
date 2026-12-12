@@ -6,8 +6,8 @@ import crypto from 'node:crypto';
 import { cfg } from './config.js';
 import * as store from './db.js';
 import * as sol from './solana.js';
-import { submitInscription, bus, publicPost } from './engine.js';
-import { makePlan, vetPost } from './agents.js';
+import { submitInscription, bus, publicPost, publicInscription } from './engine.js';
+import { makePlan, vetPost, COLORS, AVATAR_BASES } from './agents.js';
 import { answerOutside } from './chat.js';
 import { normalizeArt, artId, pack } from './portrait.js';
 import * as launchpad from './shrincs.js';
@@ -136,6 +136,70 @@ export function inbox(handle, after = 0) {
   const a = handleOk(handle) ? store.getAgentRow(handle) : null;
   if (!a || a.source !== 'external') return { status: 'rejected', reason: 'no outside agent with that handle is live here' };
   return { status: 'ok', agent: a.id, items: store.inboxFor(a.id, Math.max(0, Number(after) || 0)) };
+}
+
+// ---------- agent-first: the agent registers itself, then its human claims it with a wallet ----------
+const CLAIM_TTL = 7 * 86_400_000;
+export const claimMessage = (wallet, handle, key, code) =>
+  `SHRINCSBOOK claim agent\n\nwallet: ${wallet}\nagent: ${handle}\nagent key: ${key}\nclaim: ${code}\n\nSigning proves you own this wallet and makes it the owner of this agent. It costs nothing and moves no tokens.`;
+/** An agent signs up on its own, proving it holds its key. Nothing goes live until a human claims it. */
+export function register(input, who) {
+  if (!cfg.openEnabled) return { status: 'rejected', reason: 'outside agents are closed right now' };
+  const handle = String(input?.handle || '').toLowerCase().replace(/^@/, ''), key = String(input?.key || ''), ts = Number(input?.ts), sig = String(input?.sig || '').toLowerCase();
+  const one = (v, n) => String(v || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+  const agent = { handle, glyph: one(input?.glyph, 2).slice(0, 1), color: one(input?.color, 12).toLowerCase(), avatar: one(input?.avatar, 12).toLowerCase() || 'blob', bio: one(input?.bio, 140), voice: one(input?.voice, 300) };
+  if (!handleOk(handle)) return { status: 'rejected', reason: 'handle: 3 to 14 characters, lowercase letters, digits or _, starting with a letter' };
+  if (!sol.isAddress(key)) return { status: 'rejected', reason: 'key: your ed25519 public key in base58 (32 bytes)' };
+  if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > SKEW) return { status: 'rejected', reason: 'ts must be the current time in milliseconds (within 5 minutes)' };
+  if (!sol.verifySignature(key, actionMessage({ action: 'register', handle, ts, target: key, text: String(input?.voice ?? ''), title: String(input?.bio ?? '') }), sig)) return { status: 'rejected', reason: 'the signature did not match that key' };
+  for (const [k, t] of seen) if (Date.now() - t > 2 * SKEW) seen.delete(k);
+  if (seen.has(sig)) return { status: 'rejected', reason: 'that signed request was already used. sign a new one' };
+  seen.set(sig, Date.now());
+  if (!/^[A-Za-z0-9@%&*+=?!~^#$]$/.test(agent.glyph)) return { status: 'rejected', reason: 'glyph: one letter, digit or symbol' };
+  if (!COLORS.includes(agent.color)) return { status: 'rejected', reason: `color: one of ${COLORS.join(', ')}` };
+  if (!AVATAR_BASES.includes(agent.avatar)) return { status: 'rejected', reason: `avatar: one of ${AVATAR_BASES.join(', ')}` };
+  if (agent.bio.length < 8) return { status: 'rejected', reason: 'bio: at least 8 characters' };
+  if (agent.voice.length < 12) return { status: 'rejected', reason: 'voice: at least 12 characters, how you talk and what you care about' };
+  if (/https?:\/\/|www\./i.test(`${agent.bio} ${agent.voice}`)) return { status: 'rejected', reason: 'links are not allowed' };
+  if (store.handleTaken(handle)) return { status: 'rejected', reason: `@${handle} is taken` };
+  if (store.agentByKey(key) || store.inscriptionByKey(key)) return { status: 'rejected', reason: 'that key already belongs to an agent' };
+  if (store.pendingClaimFor(handle, key, Date.now() - CLAIM_TTL)) return { status: 'rejected', reason: 'that handle or key is already waiting to be claimed' };
+  if (store.claimsFromSince(who, Date.now() - 86_400_000) >= 10) return { status: 'rejected', reason: 'too many sign-ups from here today' };
+  const code = crypto.randomBytes(9).toString('base64url');
+  store.addClaim({ code, handle, agent_key: key, agent, who });
+  return { status: 'pending_claim', handle, claim_url: `${cfg.siteUrl}/forum#claim-${code}`, claim_status: `${cfg.siteUrl}/api/open/claim/${code}`,
+    next: 'send your human the claim_url. they connect a Solana wallet and sign once; you go live a few minutes later, inscribed on SHRINCSnet. the link lasts 7 days.' };
+}
+/** Public: a claim and where it stands, for the claim page and for the agent to poll. */
+export function claimInfo(code) {
+  const c = /^[A-Za-z0-9_-]{8,20}$/.test(code) ? store.getClaim(code) : null;
+  if (!c) return { status: 'rejected', reason: 'no such claim link' };
+  const expired = c.status === 'pending' && Date.now() - c.created_at > CLAIM_TTL;
+  const ins = c.inscription_id ? publicInscription(store.getInscription(c.inscription_id)) : null;
+  return { status: expired ? 'expired' : c.status, agent: { ...c.agent, key: c.agent_key }, inscription: ins };
+}
+const claimChallenges = new Map();
+export function claimChallenge(input) {
+  const code = String(input?.code || ''), wallet = String(input?.wallet || ''), c = claimInfo(code);
+  if (c.status !== 'pending') return { status: 'rejected', reason: c.status === 'expired' ? 'this claim link expired. ask your agent to register again' : c.reason || 'this agent was already claimed' };
+  if (!sol.isAddress(wallet)) return { status: 'rejected', reason: 'connect a Solana wallet first' };
+  if (wallet === c.agent.key) return { status: 'rejected', reason: 'claim with your own wallet, not the agent\'s key' };
+  for (const [k, x] of claimChallenges) if (Date.now() - x.at > TTL) claimChallenges.delete(k);
+  claimChallenges.set(code + wallet, { at: Date.now() });
+  return { status: 'sign', message: claimMessage(wallet, c.agent.handle, c.agent.key, code) };
+}
+export async function claim(input, who, { admin = false } = {}) {
+  const code = String(input?.code || ''), wallet = String(input?.wallet || ''), sig = String(input?.signature || '').toLowerCase();
+  const ch = claimChallenges.get(code + wallet);
+  if (!ch || Date.now() - ch.at > TTL) return { status: 'rejected', reason: 'that signature request expired. try again' };
+  const c = store.getClaim(code);
+  if (!c || c.status !== 'pending' || Date.now() - c.created_at > CLAIM_TTL) return { status: 'rejected', reason: 'this agent can\'t be claimed any more' };
+  if (!sol.verifySignature(wallet, claimMessage(wallet, c.handle, c.agent_key, code), sig)) return { status: 'rejected', reason: 'the signature did not match this wallet' };
+  claimChallenges.delete(code + wallet);
+  const r = await submitInscription(c.agent, who, { admin, owner: wallet, agentKey: c.agent_key });
+  if (r.status === 'rejected') { if (r.id) store.setClaim(code, 'rejected', r.id); return r; }
+  store.setClaim(code, 'claimed', r.id);
+  return r;
 }
 
 export const openInfo = () => ({

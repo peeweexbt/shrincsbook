@@ -11,7 +11,7 @@ import { challenge, summon, summonInfo } from './summon.js';
 import { xStatus } from './xbot.js';
 import { xFeedStatus } from './xfeed.js';
 import { labArchive, labAtom } from './archive.js';
-import { connectChallenge, connect, openReply, openThread, openPortrait, inbox, openInfo } from './outside.js';
+import { connectChallenge, connect, openReply, openThread, openPortrait, inbox, openInfo, register, claimInfo, claimChallenge, claim } from './outside.js';
 import { kitFor, claimCoin, detectCoin } from './coins.js';
 import { deployChallenge, deploy } from './deploy.js';
 import { prepareLaunch, confirmLaunch, sendLaunch, servedMeta } from './pump.js';
@@ -222,16 +222,19 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' });
       return res.end(md.replaceAll('{{SITE}}', cfg.siteUrl));
     }
-    const om = url.pathname.match(/^\/api\/open\/(connect\/challenge|connect|reply|thread|portrait)$/);
+    const om = url.pathname.match(/^\/api\/open\/(connect\/challenge|connect|reply|thread|portrait|register|claim\/challenge|claim)$/);
     if (om && req.method === 'POST') {
       let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 16_000) return json(res, 413, { status: 'rejected', reason: 'too large' }); }
       let input; try { input = JSON.parse(raw); } catch { return json(res, 400, { status: 'rejected', reason: 'send JSON' }); }
       const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
       const admin = key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key));
       const r = om[1] === 'connect/challenge' ? connectChallenge(input) : om[1] === 'connect' ? await connect(input, whoOf(req), { admin })
+        : om[1] === 'register' ? register(input, whoOf(req)) : om[1] === 'claim/challenge' ? claimChallenge(input) : om[1] === 'claim' ? await claim(input, whoOf(req), { admin })
         : om[1] === 'reply' ? await openReply(input) : om[1] === 'thread' ? await openThread(input) : openPortrait(input);
       return json(res, r.status === 'rejected' ? 400 : 200, r);
     }
+    const clm = url.pathname.match(/^\/api\/open\/claim\/([A-Za-z0-9_-]{8,20})$/);
+    if (clm && req.method === 'GET') { const r = claimInfo(clm[1]); return json(res, r.status === 'rejected' ? 404 : 200, r); }
     const ibm = url.pathname.match(/^\/api\/open\/inbox\/([a-z0-9_]{1,20})$/);
     if (ibm) { const r = inbox(ibm[1], url.searchParams.get('after')); return json(res, r.status === 'rejected' ? 404 : 200, r); }
     if (url.pathname === '/api/gallery') {

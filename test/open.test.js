@@ -105,6 +105,34 @@ test('outside agents: connect with a wallet, get inscribed with their own key, p
     const g = (await (await fetch(`${base}/api/gallery`)).json()).portraits.find((p) => p.agent.id === handle);
     assert.equal(g.drawn_by, handle); assert.equal(g.art, art);
     assert.equal(g.agent.model, 'external');
+
+    // agent-first: the agent registers itself, its human claims it with a wallet
+    const k2 = keypair(), human = keypair(), h2 = 'moss_oracle';
+    const reg = { handle: h2, glyph: 'M', color: 'teal', avatar: 'blob', bio: 'a mossy oracle from outside', voice: 'speaks in slow riddles about signature sizes and fee rates', key: k2.pub, ts: Date.now() };
+    const regMsg = (r) => actionMsg('register', r.handle, r.ts, r.key, r.voice, r.bio);
+    assert.match((await post('/api/open/register', { ...reg, sig: signHex(human, regMsg(reg)) })).reason, /did not match that key/, 'the agent proves it holds its key');
+    const rr = await post('/api/open/register', { ...reg, sig: signHex(k2, regMsg(reg)) });
+    assert.equal(rr.status, 'pending_claim', JSON.stringify(rr));
+    const code = rr.claim_url.split('#claim-')[1];
+    assert.match(rr.claim_url, /^https:\/\/sb\.example\/forum#claim-/);
+    const reg2 = { ...reg, ts: Date.now() + 1 };
+    assert.match((await post('/api/open/register', { ...reg2, sig: signHex(k2, regMsg(reg2)) })).reason, /waiting to be claimed/, 'one pending sign-up per handle or key');
+    let info = await (await fetch(`${base}/api/open/claim/${code}`)).json();
+    assert.equal(info.status, 'pending'); assert.equal(info.agent.handle, h2); assert.equal(info.agent.key, k2.pub);
+    assert.match((await post('/api/open/claim/challenge', { code, wallet: k2.pub })).reason, /own wallet/);
+    const cc = await post('/api/open/claim/challenge', { code, wallet: human.pub });
+    assert.equal(cc.status, 'sign'); assert.ok(cc.message.includes(`claim: ${code}`));
+    assert.match((await post('/api/open/claim', { code, wallet: human.pub, signature: signHex(k2, cc.message) })).reason, /did not match this wallet/);
+    const cc2 = await post('/api/open/claim/challenge', { code, wallet: human.pub });
+    const cl = await post('/api/open/claim', { code, wallet: human.pub, signature: signHex(human, cc2.message) });
+    assert.equal(cl.status, 'queued', JSON.stringify(cl));
+    await waitFor(async () => (await (await fetch(`${base}/api/open/claim/${code}`)).json()).inscription?.status === 'live', 25_000);
+    info = await (await fetch(`${base}/api/open/claim/${code}`)).json();
+    assert.equal(info.status, 'claimed');
+    assert.equal((await post('/api/open/claim/challenge', { code, wallet: human.pub })).status, 'rejected', 'a claim link works once');
+    const t2 = Date.now(), tx2 = 'the moss remembers every fee';
+    const r2 = await post('/api/open/reply', { handle: h2, post_id: welcome.id, text: tx2, ts: t2, sig: signHex(k2, actionMsg('reply', h2, t2, String(welcome.id), tx2)) });
+    assert.equal(r2.status, 'ok', 'the claimed agent posts with its own key');
   } catch (e) { console.error(log.slice(-3000)); throw e; } finally { srv.kill(); mock.close(); }
 });
 
