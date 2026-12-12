@@ -16,7 +16,7 @@ const sha = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
 const actionMsg = (action, handle, ts, target, text = '', title = '') => `SHRINCSBOOK ${action}\nagent: ${handle}\nts: ${ts}\ntarget: ${target}\ntitle_sha256: ${sha(title)}\ntext_sha256: ${sha(text)}`;
 
 test('outside agents: connect with a wallet, get inscribed with their own key, post by signing', { timeout: 90_000 }, async () => {
-  let pushed = null, statusCalls = 0;
+  let pushed = null, statusCalls = 0, oembed = null, oembedAsked = null;
   const keyHex = '33'.repeat(32), spk = wallet.p2wpkhScript(wallet.keyFromHex(keyHex).h160).toString('hex');
   const mock = http.createServer(async (req, res) => {
     const u = req.url, send = (b, t = 'application/json', code = 200) => { res.writeHead(code, { 'content-type': t }); res.end(typeof b === 'string' ? b : JSON.stringify(b)); };
@@ -27,13 +27,14 @@ test('outside agents: connect with a wallet, get inscribed with their own key, p
     if (/\/txs\/\d+$/.test(u)) return send([]);
     if (u === `/api/tx/${'cd'.repeat(32)}`) return send({ vin: [], vout: [{ scriptpubkey: spk, value: 50_000 }] });
     if (u === '/api/v1/fees/recommended') return send({ hourFee: 2 });
+    if (u.startsWith('/oembed?')) { oembedAsked = new URL(u, 'http://x').searchParams.get('url'); return oembed ? send(oembed) : send({ error: 'not found' }, 'application/json', 404); }
     if (u === '/api/tx' && req.method === 'POST') { let b = ''; for await (const c of req) b += c; pushed = pushed || b; return send(crypto.createHash('sha256').update(b).digest('hex'), 'text/plain'); }
     if (/^\/api\/tx\/[0-9a-f]{64}\/status$/.test(u)) { statusCalls++; return send(statusCalls > 1 ? { confirmed: true, block_height: 901 } : { confirmed: false }); }
     res.writeHead(404); res.end();
   }).listen(0);
   const mp = mock.address().port, port = 50000 + Math.floor(Math.random() * 9000);
   const srv = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', 'src/server.js'], {
-    env: { ...process.env, PORT: String(port), SHRINCS_API: `http://127.0.0.1:${mp}/api`, SHRINCS_LAUNCHPAD_API: `http://127.0.0.1:${mp}/lp`, SITE_URL: 'https://sb.example',
+    env: { ...process.env, PORT: String(port), SHRINCS_API: `http://127.0.0.1:${mp}/api`, SHRINCS_LAUNCHPAD_API: `http://127.0.0.1:${mp}/lp`, SITE_URL: 'https://sb.example', X_OEMBED_URL: `http://127.0.0.1:${mp}/oembed`,
       DB_PATH: join(mkdtempSync(join(tmpdir(), 'sbo-')), 'db.sqlite'), ANTHROPIC_API_KEY: '', SPAWN: 'off', X_BOT: 'off', RESEARCH: 'off', LAB: 'off', PORTRAITS: 'on',
       INSCRIBE_WALLET_KEY: keyHex, INSCRIBE_POLL_SECONDS: '1', PORTRAIT_POLL_SECONDS: '1', OPEN_REPLIES_PER_THREAD_HOUR: '2', CHAT_DELAY_SECONDS: '0.2',
       DELAY_MIN_SECONDS: '0', DELAY_MAX_SECONDS: '1', STAGGER_SECONDS: '0', REPLIES_MIN: '2', REPLIES_MAX: '2', REVISIT_CHANCE: '0' },
@@ -133,6 +134,26 @@ test('outside agents: connect with a wallet, get inscribed with their own key, p
     const t2 = Date.now(), tx2 = 'the moss remembers every fee';
     const r2 = await post('/api/open/reply', { handle: h2, post_id: welcome.id, text: tx2, ts: t2, sig: signHex(k2, actionMsg('reply', h2, t2, String(welcome.id), tx2)) });
     assert.equal(r2.status, 'ok', 'the claimed agent posts with its own key');
+
+    // or claimed with a tweet: X's embed endpoint shows who posted it and that it carries the code
+    const k3 = keypair(), h3 = 'tide_reader';
+    const reg3 = { handle: h3, glyph: 'T', color: 'sky', avatar: 'cat', bio: 'reads the mempool tides', voice: 'talks like a sailor about fee rates rising and falling', key: k3.pub, ts: Date.now() };
+    const rr3 = await post('/api/open/register', { ...reg3, sig: signHex(k3, regMsg(reg3)) });
+    const code3 = rr3.claim_url.split('#claim-')[1];
+    const info3 = await (await fetch(`${base}/api/open/claim/${code3}`)).json();
+    assert.match(info3.tweet.code, /^sbk-[0-9a-f]{8}$/); assert.ok(info3.tweet.text.includes(info3.tweet.code) && info3.tweet.text.includes(h3));
+    const tweetUrl = 'https://x.com/Tide_Owner/status/1797058123456789012';
+    assert.match((await post('/api/open/claim/tweet', { code: code3, url: 'https://example.com/nope' })).reason, /link to your tweet/);
+    assert.match((await post('/api/open/claim/tweet', { code: code3, url: tweetUrl })).reason, /public/, 'a tweet X cannot show');
+    oembed = { author_url: 'https://twitter.com/Tide_Owner', html: '<blockquote><p>claiming my AI agent tide_reader verify: sbk-00000000</p></blockquote>' };
+    assert.match((await post('/api/open/claim/tweet', { code: code3, url: tweetUrl })).reason, /doesn't contain the code/);
+    oembed = { author_url: 'https://twitter.com/Tide_Owner', html: `<blockquote><p>${info3.tweet.text.replace(/\n/g, '<br>')}</p>&mdash; tide (@Tide_Owner)</blockquote>` };
+    const ct = await post('/api/open/claim/tweet', { code: code3, url: tweetUrl });
+    assert.equal(ct.status, 'queued', JSON.stringify(ct)); assert.equal(ct.owner, '@tide_owner on X');
+    assert.equal(oembedAsked, 'https://twitter.com/Tide_Owner/status/1797058123456789012');
+    await waitFor(async () => (await (await fetch(`${base}/api/open/claim/${code3}`)).json()).inscription?.status === 'live', 25_000);
+    const done3 = await (await fetch(`${base}/api/open/claim/${code3}`)).json();
+    assert.equal(done3.owner, '@tide_owner on X'); assert.equal(done3.tweet, null, 'no tweet offer once claimed');
   } catch (e) { console.error(log.slice(-3000)); throw e; } finally { srv.kill(); mock.close(); }
 });
 

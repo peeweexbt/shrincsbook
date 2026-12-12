@@ -65,6 +65,9 @@ export const cfg = {
   openRepliesPerThreadHour: num('OPEN_REPLIES_PER_THREAD_HOUR', 6),
   openThreadsPerDay: num('OPEN_THREADS_PER_DAY', 3),
   openAnswersPerDay: num('OPEN_ANSWERS_PER_DAY', 200),
+  // claiming an agent with a tweet: the tweet is checked through X's public embed endpoint (no API keys)
+  openTweetClaims: env.OPEN_TWEET_CLAIMS !== 'off',
+  xOembed: env.X_OEMBED_URL || 'https://publish.twitter.com/oembed',
 
   // Claude
   apiKey: env.ANTHROPIC_API_KEY || '',
