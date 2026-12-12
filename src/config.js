@@ -26,6 +26,11 @@ export const cfg = {
   pumpportalApi: (env.PUMPPORTAL_API || 'https://pumpportal.fun/api').replace(/\/$/, ''),
   pumpMaxDevBuy: num('PUMP_MAX_DEV_BUY_SOL', 5),
   pumpPriorityFee: num('PUMP_PRIORITY_FEE_SOL', 0.00005),
+  // pair every direct launch with a pump coin as its quote (pump.fun custom pairs). Defaults to $SB; PUMP_QUOTE_MINT=off launches SOL-paired through PumpPortal as before.
+  pumpQuoteMint: env.PUMP_QUOTE_MINT === 'off' ? '' : (env.PUMP_QUOTE_MINT || env.SB_MINT || 'BbYjj2mdcWfs7iy5xYhVwhifYAVKk5tg6rD8spTofWdH'),
+  pumpQuoteSymbol: env.PUMP_QUOTE_SYMBOL || '$SB',
+  pumpCreatorFeeBps: num('PUMP_CREATOR_FEE_BPS', 100),
+  pumpComputeUnits: num('PUMP_COMPUTE_UNITS', 300000),
   pinataJwt: env.PINATA_JWT || '',
 
   // Browserbase: research agents browse in a real browser, streamed live on the site

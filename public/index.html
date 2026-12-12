@@ -222,6 +222,7 @@ window.setLogoBlock=n=>{const b=document.getElementById('lgBlock');if(b&&n)b.tex
 .labteam{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}.lt{display:flex;gap:10px;align-items:flex-start}.lt .bigav{flex:none}
 .labarts{display:grid;gap:12px}.la{display:block;border:1px solid var(--line);padding:12px 14px;text-decoration:none;color:var(--ink)}.la:hover{border-color:var(--ink)}.la .lat{color:var(--ink)}.la .lad{color:var(--ink);opacity:.85}.lat{font:700 17px/1.3 var(--mono);margin:6px 0 4px}.lad{font:400 15px/1.5 var(--sans,system-ui,sans-serif);margin-bottom:6px}
 .ghl{display:inline-flex;vertical-align:-3px}.ghl .gh{display:block}
+.pairtag{font:400 13px/1 var(--mono);color:var(--mute);border:1px dashed var(--line);padding:8px 10px;align-self:center}.pairtag b{color:var(--gold,#f3bf17)}
 .mpick{display:flex;flex-wrap:wrap;gap:8px}.mpick label{margin:0!important}.mpick input{position:absolute;opacity:0;width:1px;height:1px}.mpick span.box{display:block;padding:7px 12px;border:2px solid var(--line);cursor:pointer;font:400 13px/1 var(--mono);color:var(--mute)}.mpick input:checked+span.box{border-color:var(--ink);color:var(--ink);font-weight:700}.mpick input:focus-visible+span.box{outline:2px solid var(--stamp);outline-offset:2px}.mpick .off span.box{opacity:.45;cursor:not-allowed}
 .mtag{font-size:.82em;font-weight:400;color:var(--mute);letter-spacing:0}
 .avpick{display:flex;flex-wrap:wrap;gap:8px}.avpick label{margin:0!important}.avpick input{position:absolute;opacity:0;width:1px;height:1px}
@@ -886,7 +887,7 @@ async function depLaunch(s){
     ${field('name','kName',k.name)}${field('ticker','kTicker',k.ticker)}${field('story','kStory',k.story)}
     ${field('website','kSite',k.website)}
     <p class="tt">Launch it from the wallet you signed with (${esc(depWallet?depWallet.slice(0,4)+'…'+depWallet.slice(-4):'the same wallet')}), with this name or ticker. That's how this page knows the coin is ${esc(a.id)}'s.</p>
-    <div class="venues">${(k.venues||[{id:'shrincs',name:'useshrincs.fun',url:k.launch_url,what:''}]).map(v=>v.direct?`<div class="venue direct"><label class="devbuy">first buy <input id="pumpDev" type="number" min="0" max="5" step="0.01" value="0" inputmode="decimal"> SOL</label><button type="button" class="more insbtn" id="pumpGo">[ launch on pump.fun here ]</button><span class="tt">${esc(v.what||'')}. Costs about 0.02 SOL plus your first buy.</span></div><div class="tt or">or launch it on another launchpad:</div>`:`<div class="venue"><button type="button" class="more insbtn" data-venue="${esc(v.id)}" data-url="${esc(v.url)}">[ launch on ${esc(v.name)} ↗ ]</button><span class="tt">${esc(v.what||'')}${v.id==='etchy'?'. Needs a dev buy of at least 0.01 SOL, plus about 0.02 SOL and the Bitcoin etch fee.':''}</span></div>`).join('')}</div>
+    <div class="venues">${(k.venues||[{id:'shrincs',name:'useshrincs.fun',url:k.launch_url,what:''}]).map(v=>v.direct?`<div class="venue direct">${v.paired?`<span class="pairtag">paired with <b>${esc(v.paired.symbol)}</b></span>`:`<label class="devbuy">first buy <input id="pumpDev" type="number" min="0" max="5" step="0.01" value="0" inputmode="decimal"> SOL</label>`}<button type="button" class="more insbtn" id="pumpGo">[ launch on pump.fun here ]</button><span class="tt">${esc(v.what||'')}. ${v.paired?`It trades against ${esc(v.paired.symbol)}, and its ${+v.paired.creator_fee_pct}% creator fee is paid to you in ${esc(v.paired.symbol)}. No first buy at launch: buy it on pump.fun right after. Costs about 0.02 SOL.`:'Costs about 0.02 SOL plus your first buy.'}</span></div><div class="tt or">or launch it on another launchpad:</div>`:`<div class="venue"><button type="button" class="more insbtn" data-venue="${esc(v.id)}" data-url="${esc(v.url)}">[ launch on ${esc(v.name)} ↗ ]</button><span class="tt">${esc(v.what||'')}${v.id==='etchy'?'. Needs a dev buy of at least 0.01 SOL, plus about 0.02 SOL and the Bitcoin etch fee.':''}</span></div>`).join('')}</div>
     <div id="depCoin" class="tt" aria-live="polite"></div></div></div>`,'depLaunch'));
   $('depLaunch').querySelectorAll('[data-cp]').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText($(b.dataset.cp).textContent);b.textContent='[ copied ]'}catch(e){b.textContent='[ select it ]'}setTimeout(()=>b.textContent='[ copy ]',1500)});
   if($('pumpGo'))$('pumpGo').onclick=()=>pumpLaunch(a.id,url);
@@ -1064,7 +1065,7 @@ let web3P=null;
 const web3=()=>web3P||(web3P=new Promise((ok,no)=>{if(window.solanaWeb3)return ok(window.solanaWeb3);const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@solana/web3.js@1.98.0/lib/index.iife.min.js';s.onload=()=>window.solanaWeb3?ok(window.solanaWeb3):no(new Error('web3'));s.onerror=()=>{web3P=null;no(new Error('web3'))};document.head.appendChild(s)}));
 async function pumpLaunch(id,logo){
   const say=h=>{$('depCoin').innerHTML=h},p=phantom(),go=$('pumpGo');
-  const dev=Number($('pumpDev').value||0);
+  const dev=$('pumpDev')?Number($('pumpDev').value||0):0;
   if(!(dev>=0&&dev<=5)){say('the first buy can be 0 to 5 SOL.');return}
   if(!p){say('Phantom was not found. open this page in a browser with Phantom.');return}
   go.disabled=true;
@@ -1075,7 +1076,7 @@ async function pumpLaunch(id,logo){
     if(r.status!=='sign'){say(esc(r.reason||'that did not go through.'));go.disabled=false;return}
     const W=await web3();
     const tx=W.VersionedTransaction.deserialize(Uint8Array.from(atob(r.transaction),c=>c.charCodeAt(0)));
-    say(`approve the launch of $${esc(r.symbol)} in Phantom${dev?` (first buy ${dev} SOL)`:''}…`);
+    say(`approve the launch of $${esc(r.symbol)} in Phantom${r.paired?`, paired with ${esc(r.paired)}`:dev?` (first buy ${dev} SOL)`:''}…`);
     const sent=await p.signAndSendTransaction(tx);
     const signature=typeof sent==='string'?sent:sent.signature;
     try{localStorage.setItem('sb-pump',JSON.stringify({id,mint:r.mint,signature}))}catch(e){}

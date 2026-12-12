@@ -53,7 +53,7 @@ test('pump: owner launches its agent\'s coin from the forum, and it links once S
   const mp = mock.address().port, port = 50000 + Math.floor(Math.random() * 9000);
   const srv = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', 'src/server.js'], {
     env: { ...process.env, PORT: String(port), DB_PATH: process.env.DB_PATH, PUMPPORTAL_API: `http://127.0.0.1:${mp}/pp`, SOLANA_RPC: `http://127.0.0.1:${mp}/rpc`,
-      SITE_URL: 'https://sb.example', SHRINCS_API: `http://127.0.0.1:${mp}/none`, SHRINCS_LAUNCHPAD: 'off', SPAWN: 'off', X_BOT: 'off', RESEARCH: 'off', BACKFILL_BLOCKS: '0' },
+      SITE_URL: 'https://sb.example', SHRINCS_API: `http://127.0.0.1:${mp}/none`, SHRINCS_LAUNCHPAD: 'off', SPAWN: 'off', X_BOT: 'off', RESEARCH: 'off', BACKFILL_BLOCKS: '0', PUMP_QUOTE_MINT: 'off' },
     stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; srv.stdout.on('data', (d) => (log += d)); srv.stderr.on('data', (d) => (log += d));
   const base = `http://127.0.0.1:${port}`;

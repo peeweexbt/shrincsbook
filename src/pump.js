@@ -6,6 +6,7 @@ import * as store from './db.js';
 import { cfg } from './config.js';
 import { b58decode, isAddress } from './solana.js';
 import { kitFor, tickerFor } from './coins.js';
+import { PUMP, PUMP_SWAP, TOKEN, TOKEN_2022, WSOL, curveOf, parseCurve, pda, ata, createV2Ix, computeIxs, compile, withSignature } from './pumptx.js';
 
 const ALPHA = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 export function b58encode(buf) {
@@ -89,6 +90,7 @@ export async function prepareLaunch(handle, input, who) {
   const wallet = String(input?.wallet || '');
   if (!isAddress(wallet) || wallet !== a.owner) return { status: 'rejected', reason: `connect the wallet that deployed @${a.id}` };
   const dev = Number(input?.dev_buy_sol ?? 0);
+  if (cfg.pumpQuoteMint && dev) return { status: 'rejected', reason: `coins paired with ${cfg.pumpQuoteSymbol} launch without a first buy. buy it on pump.fun right after` };
   if (!Number.isFinite(dev) || dev < 0 || dev > cfg.pumpMaxDevBuy) return { status: 'rejected', reason: `the first buy can be 0 to ${cfg.pumpMaxDevBuy} SOL` };
   const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(input?.logo || ''));
   const png = m ? Buffer.from(m[1], 'base64') : null;
@@ -101,6 +103,15 @@ export async function prepareLaunch(handle, input, who) {
   const meta = { name: kit.name.slice(0, 32), symbol: tickerFor(a.id), description: kit.story, showName: true, createdOn: 'https://pump.fun', website: kit.website };
   let uri;
   try { uri = await metadataUri(mint.address, meta, png); } catch (e) { console.error('pump metadata:', e.message); return { status: 'rejected', reason: 'could not store the coin\'s logo. try again shortly' }; }
+  if (cfg.pumpQuoteMint) {
+    // paired launch: our own create_v2, quoted in the pump coin
+    let signed;
+    try { signed = await buildPaired({ wallet, mint, name: meta.name, symbol: meta.symbol, uri }); }
+    catch (e) { console.error('pump paired prepare:', e.message); return { status: 'rejected', reason: e.public || 'could not build the launch transaction. try again shortly' }; }
+    store.putPumpLaunch(mint.address, a.id, wallet);
+    console.log(`pump: prepared $${meta.symbol} (${mint.address}) for @${a.id}, paired with ${cfg.pumpQuoteSymbol}`);
+    return { status: 'sign', mint: mint.address, transaction: signed.toString('base64'), name: meta.name, symbol: meta.symbol, dev_buy_sol: 0, paired: cfg.pumpQuoteSymbol };
+  }
   let raw;
   try {
     const r = await fetch(`${cfg.pumpportalApi}/trade-local`, {
@@ -123,6 +134,48 @@ export async function prepareLaunch(handle, input, who) {
   store.putPumpLaunch(mint.address, a.id, wallet);
   console.log(`pump: prepared $${meta.symbol} (${mint.address}) for @${a.id}, first buy ${dev} SOL`);
   return { status: 'sign', mint: mint.address, transaction: signed.toString('base64'), name: meta.name, symbol: meta.symbol, dev_buy_sol: dev };
+}
+
+const fail = (msg, pub) => Object.assign(new Error(msg), { public: pub });
+const account = async (addr) => (await rpc('getAccountInfo', [addr, { encoding: 'base64', commitment: 'confirmed' }]))?.value || null;
+
+/** Everything create_v2 needs to know about the quote coin, checked against pump.fun's rules for pump-coin quotes. */
+export async function quoteInfo(qmint) {
+  const qacct = await account(qmint);
+  if (!qacct) throw fail(`quote mint ${qmint} not found`, `${cfg.pumpQuoteSymbol} was not found on Solana, so the pairing can't be built`);
+  const tokenProgram = qacct.owner;
+  if (![TOKEN, TOKEN_2022].includes(tokenProgram)) throw fail(`quote mint owned by ${tokenProgram}`, `${cfg.pumpQuoteSymbol} is not a token pump.fun can pair with`);
+  const cacct = await account(curveOf(qmint));
+  const curve = cacct && cacct.owner === PUMP ? parseCurve(Buffer.from(cacct.data[0], 'base64')) : null;
+  if (!curve) throw fail('quote has no pump.fun bonding curve', `${cfg.pumpQuoteSymbol} is not a pump.fun coin, so it can't be a pair`);
+  if (curve.is_mayhem_mode) throw fail('quote is a mayhem coin', `${cfg.pumpQuoteSymbol} is a mayhem-mode coin, which pump.fun doesn't allow as a pair`);
+  if (curve.depth > 0) throw fail(`quote depth ${curve.depth}`, `${cfg.pumpQuoteSymbol} is itself paired with a pump coin, which pump.fun doesn't allow as a pair yet`);
+  const q = { mint: qmint, tokenProgram, migrated: curve.complete };
+  if (curve.complete) {
+    // migrated to PumpSwap: its canonical pool and vaults
+    const qq = curve.quote_mint === '11111111111111111111111111111111' ? WSOL : curve.quote_mint;
+    const qqacct = qq === WSOL ? { owner: TOKEN } : await account(qq);
+    const creator = pda(['pool-authority', Buffer.from(require58(qmint))], PUMP);
+    const pool = pda(['pool', Buffer.from([0, 0]), require58(creator), require58(qmint), require58(qq)], PUMP_SWAP);
+    const pacct = await account(pool);
+    if (!pacct || pacct.owner !== PUMP_SWAP) throw fail('quote pool not found', `${cfg.pumpQuoteSymbol} has finished its curve but its pool isn't open yet. try again shortly`);
+    q.pool = { pool, base: ata(pool, qmint, tokenProgram), quote: ata(pool, qq, qqacct.owner) };
+  }
+  return q;
+}
+const require58 = (a) => { const k = b58decode(a); if (!k || k.length !== 32) throw new Error(`bad address ${a}`); return k; };
+
+/** Build and co-sign the paired create transaction; the owner pays and signs second in Phantom. */
+export async function buildPaired({ wallet, mint, name, symbol, uri }) {
+  const quote = await quoteInfo(cfg.pumpQuoteMint);
+  const { blockhash } = (await rpc('getLatestBlockhash', [{ commitment: 'confirmed' }]))?.value || {};
+  if (!blockhash) throw fail('no blockhash', 'Solana did not answer. try again shortly');
+  const units = cfg.pumpComputeUnits, micro = Math.round((cfg.pumpPriorityFee * 1e9 * 1e6) / units);
+  const ixs = [...computeIxs(units, micro), createV2Ix({ mint: mint.address, user: wallet, name, symbol, uri, creatorFeeBps: cfg.pumpCreatorFeeBps, quote })];
+  const msg = compile(ixs, wallet, blockhash);
+  const tx = withSignature(msg, mint.address, mint.privateKey);
+  if (tx.length > 1232) throw fail(`transaction is ${tx.length} bytes`, 'the launch transaction came out too big. try a shorter name');
+  return tx;
 }
 
 async function rpc(method, params) {

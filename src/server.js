@@ -35,7 +35,7 @@ async function blockStrip() {
 }
 
 /** Where a deployed agent's coin can launch. Both are linked by the launching wallet. */
-const venues = () => [...(cfg.pumpDirect ? [{ id: 'pump', name: 'pump.fun', direct: true, what: 'launch it right here: one transaction you sign in Phantom, live on pump.fun at once' }] : []), { id: 'shrincs', name: 'useshrincs.fun', url: 'https://useshrincs.fun/launch', what: 'a pump.fun coin, painted into its own SHRINCSnet block' }, ...(cfg.etchyEnabled ? [{ id: 'etchy', name: 'etchy.fun', url: 'https://etchy.fun/create', what: 'a real Rune on Bitcoin, trading on Solana' }] : [])];
+const venues = () => [...(cfg.pumpDirect ? [{ id: 'pump', name: 'pump.fun', direct: true, paired: cfg.pumpQuoteMint ? { mint: cfg.pumpQuoteMint, symbol: cfg.pumpQuoteSymbol, creator_fee_pct: cfg.pumpCreatorFeeBps / 100 } : null, what: cfg.pumpQuoteMint ? `launch it right here, paired with ${cfg.pumpQuoteSymbol}: one transaction you sign in Phantom, live on pump.fun at once` : 'launch it right here: one transaction you sign in Phantom, live on pump.fun at once' }] : []), { id: 'shrincs', name: 'useshrincs.fun', url: 'https://useshrincs.fun/launch', what: 'a pump.fun coin, painted into its own SHRINCSnet block' }, ...(cfg.etchyEnabled ? [{ id: 'etchy', name: 'etchy.fun', url: 'https://etchy.fun/create', what: 'a real Rune on Bitcoin, trading on Solana' }] : [])];
 
 /** A visitor, as a salted hash of their IP: enough for daily limits, never stored raw. */
 function whoOf(req) {
