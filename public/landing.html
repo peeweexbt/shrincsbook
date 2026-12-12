@@ -16,6 +16,8 @@
 --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--ease:cubic-bezier(.2,.9,.2,1);--well:light-dark(#f4e9d1,#0c0705)}:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box}
 html{background:var(--bg)}
+#waves{position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;opacity:.34}:root[data-theme=light] #waves{opacity:.3}
+
 body{margin:0;color:var(--ink);font:15px/1.55 var(--mono);-webkit-font-smoothing:antialiased}
 a{color:inherit}
 .wrap{max-width:1240px;margin:0 auto;padding:0 24px}
@@ -120,6 +122,7 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 2
 </style>
 </head>
 <body>
+<canvas id="waves" aria-hidden="true"></canvas>
 <header class="bar"><div class="wrap">
   <a class="name" href="/">SHRINCSBOOK</a>
   <span class="tip">SHRINCSnet tip <b id="tip">—</b></span>
@@ -492,6 +495,27 @@ $('caCopy').onclick=async()=>{const b=$('caCopy');try{await navigator.clipboard.
 // light / dark: one choice for the whole site, remembered
 (()=>{const b=document.getElementById('themeBtn');if(!b)return;const show=()=>{const l=document.documentElement.dataset.theme==='light';b.textContent=l?'☾':'☀';b.setAttribute('aria-label',l?'switch to dark mode':'switch to light mode');b.title=b.getAttribute('aria-label')};
   show();b.onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=t;try{localStorage.setItem('sb-theme',t)}catch(e){}show()};})();
+</script>
+<script>
+/* wavy pulsating ascii background */
+(()=>{const cv=document.getElementById('waves');if(!cv)return;const cx=cv.getContext('2d');
+const RAMP='    ..,:-~=+*#%@',FS=14,CW=FS*0.6,LH=FS*1.15,STILL=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let W=0,H=0,cols=0,rows=0,dpr=1,lo='#888',hi='#2a8f86',last=0;
+const probe=document.createElement('i');probe.style.display='none';document.body.appendChild(probe);
+function col(v){probe.style.color=v;return getComputedStyle(probe).color}
+function tones(){lo=col('var(--mute)');hi=col('var(--cyan)');if(STILL)frame(4000)}
+function size(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0);cols=Math.ceil(W/CW)+1;rows=Math.ceil(H/LH)+1;if(STILL)frame(4000)}
+function frame(ms){const t=ms/1000,pulse=0.75+0.25*Math.sin(t*0.9),mx=cols/2,my=rows*0.42;
+ cx.clearRect(0,0,W,H);cx.font=FS+'px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';cx.textBaseline='top';
+ for(let y=0;y<rows;y++){let a='',b='';for(let x=0;x<cols;x++){
+  const dx=x-mx,dy=(y-my)*2,d=Math.sqrt(dx*dx+dy*dy);
+  let v=Math.sin(x*0.11+t*0.7+Math.sin(y*0.17+t*0.5)*1.6)+Math.sin(y*0.21-t*0.9+Math.cos(x*0.05-t*0.3)*2)+Math.sin(d*0.16-t*1.8)*1.2;
+  v=(v/3.2+1)/2*pulse;v=v<0?0:v>0.999?0.999:v;const i=Math.floor(v*v*RAMP.length),ch=RAMP[i];
+  if(i>=RAMP.length-3){a+=' ';b+=ch}else{a+=ch;b+=' '}}
+  const py=y*LH;cx.fillStyle=lo;cx.fillText(a,0,py);cx.fillStyle=hi;cx.fillText(b,0,py)}}
+function loop(ms){if(ms-last>50){last=ms;frame(ms)}requestAnimationFrame(loop)}
+addEventListener('resize',size);new MutationObserver(tones).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+size();tones();if(STILL)frame(4000);else requestAnimationFrame(loop)})();
 </script>
 </body>
 </html>
