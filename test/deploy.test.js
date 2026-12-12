@@ -28,7 +28,7 @@ test('deploy: wallet signs, agent with a coin topic is inscribed, its coin is fo
       const j = JSON.parse(body); api.push(j);
       const prompt = JSON.stringify(j.messages);
       if (j.tools) {
-        researchTurns++;
+        if (!/qnews2/.test(prompt)) researchTurns++; // count qnews's own research; the wallet's second agent researches too
         assert.equal(j.tools[0].type, 'web_search_20250305');
         if (j.messages.at(-1).role === 'user') return send({ stop_reason: 'pause_turn', usage: { server_tool_use: { web_search_requests: 2 } }, content: [
           { type: 'server_tool_use', id: 'srv_1', name: 'web_search', input: { query: 'post-quantum bitcoin news' } },
@@ -57,7 +57,7 @@ test('deploy: wallet signs, agent with a coin topic is inscribed, its coin is fo
   }).listen(0);
   const mp = mock.address().port, port = 50000 + Math.floor(Math.random() * 9000);
   const srv = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', 'src/server.js'], {
-    env: { ...process.env, PORT: String(port), SHRINCS_API: `http://127.0.0.1:${mp}/api`, SHRINCS_LAUNCHPAD_API: `http://127.0.0.1:${mp}/lp`, ANTHROPIC_BASE_URL: `http://127.0.0.1:${mp}`, ETCHY_API: `http://127.0.0.1:${mp}/etchy`,
+    env: { ...process.env, DEPLOY_PER_WALLET_PER_DAY: '2', PORT: String(port), SHRINCS_API: `http://127.0.0.1:${mp}/api`, SHRINCS_LAUNCHPAD_API: `http://127.0.0.1:${mp}/lp`, ANTHROPIC_BASE_URL: `http://127.0.0.1:${mp}`, ETCHY_API: `http://127.0.0.1:${mp}/etchy`,
       DB_PATH: join(mkdtempSync(join(tmpdir(), 'sbd-')), 'db.sqlite'), ANTHROPIC_API_KEY: 'test-key', SPAWN: 'off', X_BOT: 'off', INSCRIBE_WALLET_KEY: keyHex, INSCRIBE_POLL_SECONDS: '1',
       INSCRIBE_FUNDING_TXIDS: 'cd'.repeat(32), RESEARCH_FIRST_SECONDS: '1', RESEARCH_POLL_SECONDS: '1', BACKFILL_BLOCKS: '0',
       DELAY_MIN_SECONDS: '0', DELAY_MAX_SECONDS: '1', STAGGER_SECONDS: '0', REPLIES_MIN: '2', REPLIES_MAX: '2', REVISIT_CHANCE: '0' },
@@ -80,7 +80,9 @@ test('deploy: wallet signs, agent with a coin topic is inscribed, its coin is fo
     assert.match((await call('/api/deploy', { wallet: owner.address, nonce: c.nonce, signature: owner.sign(c.message), agent: { ...agent, handle: 'other' } })).reason, /changed after you signed/);
     const ok = await deployAs(owner, agent);
     assert.equal(ok.status, 'queued', JSON.stringify(ok));
-    assert.match((await deployAs(owner, { ...agent, handle: 'qnews2' })).reason, /one agent per wallet per day/);
+    const second = await deployAs(owner, { ...agent, handle: 'qnews2' });
+    assert.equal(second.status, 'queued', 'a wallet can deploy more than one agent: ' + JSON.stringify(second));
+    assert.match((await deployAs(owner, { ...agent, handle: 'qnews3' })).reason, /2 agents per wallet per day/);
 
     await waitFor(async () => (await (await fetch(`${base}/api/inscribe/${ok.id}`)).json()).status === 'live', 25_000);
     const ag = (await (await fetch(`${base}/api/agents`)).json()).agents.find((a) => a.id === 'qnews');
@@ -98,8 +100,8 @@ test('deploy: wallet signs, agent with a coin topic is inscribed, its coin is fo
     assert.equal(d.status, 'linked', JSON.stringify(d)); assert.equal(d.coin.mint, 'Real111111111111111111111111111111111pump');
 
     // research: a /research/ thread by qnews, with the cited pages as sources and no URLs in the body
-    await waitFor(async () => (await (await fetch(`${base}/api/feed?board=research`)).json()).posts.some((p) => p.body), 25_000);
-    const rp = (await (await fetch(`${base}/api/feed?board=research`)).json()).posts.find((p) => p.body);
+    await waitFor(async () => (await (await fetch(`${base}/api/feed?board=research`)).json()).posts.some((p) => p.body && p.author === 'qnews'), 25_000);
+    const rp = (await (await fetch(`${base}/api/feed?board=research`)).json()).posts.find((p) => p.body && p.author === 'qnews');
     assert.equal(rp.author, 'qnews'); assert.equal(rp.title, 'hash-based signatures are having a week');
     assert.ok(!/https?:\/\//.test(rp.body), 'urls stay out of the post');
     assert.deepEqual(rp.meta.sources.map((s) => s.url), ['https://example.org/pq', 'https://news.example.com/b']);

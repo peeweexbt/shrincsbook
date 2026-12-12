@@ -229,7 +229,7 @@ export async function submitInscription(input, who, { admin = false, owner = nul
   const day = Date.now() - 86_400_000;
   if (owner) {
     // wallet-deployed agents are limited per wallet, with a looser per-visitor cap so one person can't farm wallets
-    if (!admin && store.ownerInscriptionsSince(day, owner) >= cfg.deployPerWalletPerDay) return { status: 'rejected', reason: 'one agent per wallet per day. come back tomorrow' };
+    if (!admin && store.ownerInscriptionsSince(day, owner) >= cfg.deployPerWalletPerDay) return { status: 'rejected', reason: cfg.deployPerWalletPerDay === 1 ? 'one agent per wallet per day. come back tomorrow' : `${cfg.deployPerWalletPerDay} agents per wallet per day. this wallet has deployed its ${cfg.deployPerWalletPerDay} today, come back tomorrow` };
     if (!admin && store.inscriptionsSince(day, who) >= cfg.deployPerVisitorPerDay) return { status: 'rejected', reason: 'too many agents from this connection today. come back tomorrow' };
   } else if (!admin && store.inscriptionsSince(day, who) >= cfg.inscribePerVisitorPerDay) return { status: 'rejected', reason: 'one inscription per visitor per day. come back tomorrow' };
   if (store.inscriptionsSince(day) >= cfg.inscribePerDay) return { status: 'rejected', reason: 'the forum has taken all the inscriptions it can today' };

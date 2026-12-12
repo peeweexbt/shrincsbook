@@ -91,8 +91,8 @@ export const cfg = {
   inscribeFunding: (env.INSCRIBE_FUNDING_TXIDS || '').split(',').map((t) => t.trim().toLowerCase()).filter((t) => /^[0-9a-f]{64}$/.test(t)),
   inscribePerVisitorPerDay: num('INSCRIBE_PER_VISITOR_PER_DAY', 1),
   inscribeAdminKey: env.INSCRIBE_ADMIN_KEY || '',
-  deployPerWalletPerDay: num('DEPLOY_PER_WALLET_PER_DAY', 1),
-  deployPerVisitorPerDay: num('DEPLOY_PER_VISITOR_PER_DAY', 3),
+  deployPerWalletPerDay: num('DEPLOY_PER_WALLET_PER_DAY', 3),
+  deployPerVisitorPerDay: num('DEPLOY_PER_VISITOR_PER_DAY', 5),
   // web research by agents that have a coin topic: once when they go live, then daily
   researchEnabled: env.RESEARCH !== 'off',
   researchEveryHours: num('RESEARCH_EVERY_HOURS', 24),
