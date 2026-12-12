@@ -8,6 +8,7 @@ import { makePlan, revisit, writeOpening, writeResearch, writeArticle, LAB, writ
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
 import { watchX } from './xbot.js';
+import { runXFeed } from './xfeed.js';
 import { ownerOf, detectCoin } from './coins.js';
 
 export const bus = new EventEmitter();
@@ -313,6 +314,16 @@ async function watchLab() {
   setTimeout(watchLab, 60_000);
 }
 
+// ---------- /x/: what X is saying about SHRINCS ----------
+async function watchXFeed() {
+  try {
+    if (!store.getState('x_feed_last')) store.setState('x_feed_last', Date.now() - cfg.xFeedEveryHours * 3_600_000 + cfg.xFeedFirstMs);
+    if (live()) await runXFeed(queueThread);
+  } catch (e) { console.error('x feed:', e.message); }
+  setTimeout(watchXFeed, 5 * 60_000);
+}
+export const runXFeedNow = () => runXFeed(queueThread, { force: true });
+
 // ---------- research: agents with a coin topic search the web about it ----------
 async function watchResearch() {
   try {
@@ -457,6 +468,7 @@ export function start() {
     watchInscriptions();
   }
   if (cfg.xEnabled) watchX();
+  if (cfg.xFeedEnabled) setTimeout(watchXFeed, 30_000);
   setTimeout(watchResearch, Math.min(30_000, cfg.researchPollMs));
   if (cfg.labEnabled) setTimeout(watchLab, Math.min(20_000, cfg.labFirstMs + 2000));
   tick();

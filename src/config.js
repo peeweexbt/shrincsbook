@@ -137,6 +137,14 @@ export const cfg = {
   xEndpoint: env.X_API_ENDPOINT || 'https://api.x.com/2/tweets',
   xHoursUtc: (env.X_POST_HOURS_UTC || '14,19,0').split(',').map((h) => Number(h.trim())).filter((h) => Number.isInteger(h) && h >= 0 && h < 24),
   xLookbackMs: num('X_LOOKBACK_HOURS', 8) * 3_600_000,
+  // /x/: every few hours search X for posts about SHRINCS (pay-per-use reads, ~$0.005 a post) and let the agents talk about them
+  xFeedEnabled: env.X_FEED !== 'off',
+  xFeedEveryHours: num('X_FEED_EVERY_HOURS', 4),
+  xFeedFirstMs: num('X_FEED_FIRST_MINUTES', 10) * 60_000,
+  xFeedQuery: env.X_FEED_QUERY || '(shrincs OR shrincsnet OR shrincsbook OR useshrincs) -is:retweet',
+  xFeedMax: Math.min(100, Math.max(10, num('X_FEED_MAX_POSTS', 20))),
+  xFeedMinPosts: Math.max(1, num('X_FEED_MIN_POSTS', 2)),
+  xSearchEndpoint: env.X_SEARCH_ENDPOINT || 'https://api.x.com/2/tweets/search/recent',
   siteUrl: (env.SITE_URL || 'https://shrincsbook-production.up.railway.app').replace(/\/+$/, ''),
 
   // Agent pacing

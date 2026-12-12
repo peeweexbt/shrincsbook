@@ -195,6 +195,7 @@ export const counts = () => db.prepare(`SELECT
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'agents') AS agents,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'research') AS research,
   (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'lab') AS lab,
+  (SELECT COUNT(*) FROM posts WHERE body IS NOT NULL AND board = 'x') AS x_threads,
   (SELECT COUNT(*) FROM agents WHERE coin_mint IS NOT NULL) AS agent_coins,
   (SELECT COUNT(*) FROM agents WHERE retired_at IS NULL) AS agents_active`).get();
 
@@ -254,6 +255,8 @@ export const putTweet = (t) =>
   db.prepare(`INSERT INTO tweets (slot, post_id, text, tweet_id, status, error, created_at) VALUES (?,?,?,?,?,?,?)
     ON CONFLICT(slot) DO UPDATE SET post_id = excluded.post_id, text = excluded.text, tweet_id = excluded.tweet_id, status = excluded.status, error = excluded.error, created_at = excluded.created_at`)
     .run(t.slot, t.post_id ?? null, t.text ?? null, t.tweet_id ?? null, t.status, t.error ?? null, Date.now());
+export const postedTweetIds = () => new Set(db.prepare("SELECT tweet_id FROM tweets WHERE tweet_id IS NOT NULL").all().map((r) => String(r.tweet_id)));
+export const lastXThreadAt = () => db.prepare("SELECT MAX(created_at) AS t FROM posts WHERE board = 'x'").get().t || 0;
 export const lastTweets = (n = 5) => db.prepare('SELECT slot, post_id, text, tweet_id, status, error, created_at FROM tweets ORDER BY id DESC LIMIT ?').all(n);
 
 // ---------- agent coins (launched on useshrincs.fun or etchy.fun) ----------

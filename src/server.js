@@ -4,11 +4,12 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cfg, live, models } from './config.js';
 import * as store from './db.js';
-import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle } from './engine.js';
+import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow } from './engine.js';
 import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES, LAB } from './agents.js';
 import { challenge, summon, summonInfo } from './summon.js';
 import { xStatus } from './xbot.js';
+import { xFeedStatus } from './xfeed.js';
 import { kitFor, claimCoin, detectCoin } from './coins.js';
 import { deployChallenge, deploy } from './deploy.js';
 import { prepareLaunch, confirmLaunch, sendLaunch, servedMeta } from './pump.js';
@@ -84,7 +85,7 @@ const statusBody = () => ({
   mode: live() ? 'live' : 'dry-run', tip: status.tip, processed: status.processed, explorer: cfg.explorer,
   calls_last_hour: store.callsLastHour(), max_calls_per_hour: cfg.maxCallsPerHour, posts_per_block: cfg.postsPerBlock,
   ...store.counts(), viewers: clients.size, error: status.lastError, launchpad: status.launchpad,
-  writing: [...writing.values()], x: xStatus(), agents_target: cfg.agentsTarget, models: models(), replies_open: cfg.threadRepliesEnabled && store.humanRepliesToday() < cfg.threadAnswersPerDay, browse: { enabled: browseEnabled(), now: nowBrowsing(), ...browseBudget() },
+  writing: [...writing.values()], x: { ...xStatus(), feed: xFeedStatus() }, agents_target: cfg.agentsTarget, models: models(), replies_open: cfg.threadRepliesEnabled && store.humanRepliesToday() < cfg.threadAnswersPerDay, browse: { enabled: browseEnabled(), now: nowBrowsing(), ...browseBudget() },
   lab_info: { enabled: cfg.labEnabled, next_at: cfg.labEnabled ? nextLabAt() : null, every_hours: cfg.labEveryHours, agents: LAB.map((a) => a.id) },
 });
 // feeds carry an article's summary; the full article comes with the thread itself
@@ -200,7 +201,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/feed') {
       const limit = Math.min(50, Math.max(1, +url.searchParams.get('limit') || 20));
       const before = +url.searchParams.get('before') || undefined;
-      const board = ['chain', 'launches', 'painted', 'agents', 'research', 'lab'].includes(url.searchParams.get('board')) ? url.searchParams.get('board') : undefined;
+      const board = ['chain', 'launches', 'painted', 'agents', 'research', 'lab', 'x'].includes(url.searchParams.get('board')) ? url.searchParams.get('board') : undefined;
       const posts = store.feed({ limit, before, board }).map((p) => ({ ...publicPost(slim(p)), typing: typing.has(p.id) ? [typing.get(p.id)] : [] }));
       return json(res, 200, { posts, status: statusBody(), agents: agentsFor(posts) });
     }
@@ -267,6 +268,13 @@ const server = http.createServer(async (req, res) => {
       let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 4000) return json(res, 413, { status: 'rejected', reason: 'too long' }); }
       let input; try { input = JSON.parse(body); } catch { return json(res, 400, { status: 'rejected', reason: 'bad request' }); }
       return json(res, 200, postThreadReply(Number(tr[1]), input, whoOf(req)));
+    }
+    if (url.pathname === '/api/x/feed/run' && req.method === 'POST') {
+      // operator: search X now and open a /x/ thread if there's enough to talk about
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      if (!(key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key)))) return json(res, 403, { error: 'admin only' });
+      if (!live()) return json(res, 409, { error: '/x/ needs ANTHROPIC_API_KEY' });
+      return json(res, 200, await runXFeedNow());
     }
     if (url.pathname === '/api/lab/run' && req.method === 'POST') {
       // operator: start a Lab article now, optionally by a given specialist (?agent=keysmith)

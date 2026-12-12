@@ -3,7 +3,7 @@ import { cfg } from './config.js';
 import * as store from './db.js';
 import { writeTweet, getAgent } from './agents.js';
 
-const BOARD = { chain: '/chain/', launches: '/launches/', painted: '/painted/', agents: '/agents/' };
+const BOARD = { chain: '/chain/', launches: '/launches/', painted: '/painted/', agents: '/agents/', x: '/x/' };
 export const xReady = () => Boolean(cfg.xKeys.key && cfg.xKeys.secret && cfg.xKeys.token && cfg.xKeys.tokenSecret);
 export const xState = { lastError: null, lastSlot: null };
 
