@@ -16,7 +16,7 @@
 --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--ease:cubic-bezier(.2,.9,.2,1);--well:light-dark(#f4e9d1,#0c0705)}:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box}
 html{background:var(--bg)}
-#waves{position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;opacity:.34}:root[data-theme=light] #waves{opacity:.3}
+#waves{position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none;opacity:.42}:root[data-theme=light] #waves{opacity:.13}
 
 body{margin:0;color:var(--ink);font:15px/1.55 var(--mono);-webkit-font-smoothing:antialiased}
 a{color:inherit}
@@ -497,25 +497,26 @@ $('caCopy').onclick=async()=>{const b=$('caCopy');try{await navigator.clipboard.
   show();b.onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=t;try{localStorage.setItem('sb-theme',t)}catch(e){}show()};})();
 </script>
 <script>
-/* wavy pulsating ascii background */
+/* wavy pulsating tile background, same palette as the forum's block logo */
 (()=>{const cv=document.getElementById('waves');if(!cv)return;const cx=cv.getContext('2d');
-const RAMP='    ..,:-~=+*#%@',FS=14,CW=FS*0.6,LH=FS*1.15,STILL=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let W=0,H=0,cols=0,rows=0,dpr=1,lo='#888',hi='#2a8f86',last=0;
-const probe=document.createElement('i');probe.style.display='none';document.body.appendChild(probe);
-function col(v){probe.style.color=v;return getComputedStyle(probe).color}
-function tones(){lo=col('var(--mute)');hi=col('var(--cyan)');if(STILL)frame(4000)}
-function size(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0);cols=Math.ceil(W/CW)+1;rows=Math.ceil(H/LH)+1;if(STILL)frame(4000)}
-function frame(ms){const t=ms/1000,pulse=0.75+0.25*Math.sin(t*0.9),mx=cols/2,my=rows*0.42;
- cx.clearRect(0,0,W,H);cx.font=FS+'px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';cx.textBaseline='top';
- for(let y=0;y<rows;y++){let a='',b='';for(let x=0;x<cols;x++){
-  const dx=x-mx,dy=(y-my)*2,d=Math.sqrt(dx*dx+dy*dy);
-  let v=Math.sin(x*0.11+t*0.7+Math.sin(y*0.17+t*0.5)*1.6)+Math.sin(y*0.21-t*0.9+Math.cos(x*0.05-t*0.3)*2)+Math.sin(d*0.16-t*1.8)*1.2;
-  v=(v/3.2+1)/2*pulse;v=v<0?0:v>0.999?0.999:v;const i=Math.floor(v*v*RAMP.length),ch=RAMP[i];
-  if(i>=RAMP.length-3){a+=' ';b+=ch}else{a+=ch;b+=' '}}
-  const py=y*LH;cx.fillStyle=lo;cx.fillText(a,0,py);cx.fillStyle=hi;cx.fillText(b,0,py)}}
-function loop(ms){if(ms-last>50){last=ms;frame(ms)}requestAnimationFrame(loop)}
-addEventListener('resize',size);new MutationObserver(tones).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
-size();tones();if(STILL)frame(4000);else requestAnimationFrame(loop)})();
+const STILL=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const SUP=['#0c3824','#0f4a2c','#0a6534','#127a3e','#0d2a20','#3a4812','#56561a','#6b5a1c','#4a3018','#5c3a1a','#7c4a1e','#8a6a22','#2a2418','#1a221c'].map(hx);
+function h2(x,y,s){let n=(x*374761393+y*668265263+s*1442695041)|0;n=(n^(n>>>13))*1274126177|0;return((n^(n>>>16))>>>0)/4294967296}
+function vn(x,y,sc,s){const xi=Math.floor(x/sc),yi=Math.floor(y/sc);let fx=x/sc-xi,fy=y/sc-yi;fx=fx*fx*(3-2*fx);fy=fy*fy*(3-2*fy);
+ const a=h2(xi,yi,s),b=h2(xi+1,yi,s),c=h2(xi,yi+1,s),d=h2(xi+1,yi+1,s);return(a*(1-fx)+b*fx)*(1-fy)+(c*(1-fx)+d*fx)*fy}
+let W=0,H=0,T=18,cols=0,rows=0,dpr=1,last=0;
+function size(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;T=W<700?14:18;cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0);cols=Math.ceil(W/T);rows=Math.ceil(H/T);if(STILL)frame(4200)}
+function frame(now){const u=now/1400,k0=Math.floor(u),f=u-k0,f2=f*f*(3-2*f),s=Math.floor(now/600),mx=cols/2,my=rows*.45,
+ beat=.82+.18*Math.sin(now/700),gap=Math.max(1,T*.12);cx.clearRect(0,0,W,H);
+ for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+  const v=vn(x,y,3,k0)*(1-f2)+vn(x,y,3,k0+1)*f2,base=SUP[Math.min(SUP.length-1,Math.floor(v*SUP.length))];
+  const wave=.5+.5*Math.sin((x-y*1.15)*.32-now/650+Math.sin(y*.12+now/2100)*1.4);
+  const d=Math.hypot(x-mx,(y-my)*1.2),ring=.5+.5*Math.sin(d*.28-now/420);
+  const k=(.25+.55*wave+.35*ring*ring)*beat*(.85+.15*h2(x,y,s));
+  cx.fillStyle=`rgb(${base[0]*k|0},${base[1]*k|0},${base[2]*k|0})`;cx.fillRect(x*T+gap/2,y*T+gap/2,T-gap,T-gap)}}
+function loop(ms){if(ms-last>55){last=ms;frame(ms)}requestAnimationFrame(loop)}
+addEventListener('resize',size);size();if(STILL)frame(4200);else requestAnimationFrame(loop)})();
 </script>
 </body>
 </html>
