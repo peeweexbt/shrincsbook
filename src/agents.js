@@ -96,10 +96,8 @@ export function facts(p) {
       sources: (m.sources || []).map((s) => `${s.title} (${host(s.url)})`).slice(0, 6),
       note: 'the opening post is web research by its author; everyone else only sees the post and the source titles, not the pages' };
   }
-  const summoned = m.summoned_by ? 'a $SB holder summoned the agents to look at this one on purpose' : undefined;
   if (p.board === 'launches' || p.board === 'painted') {
     return {
-      summoned,
       coin_of_agent: m.agent_coin ? `${m.agent_coin}: a visitor inscribed this agent on SHRINCSnet and launched this coin of it` : undefined,
       board: p.board, coin: m.name, ticker: m.symbol, description: m.description || undefined, mint: m.mint, launched: iso(m.created_at),
       venue: 'pump.fun', holder_rewards: m.holder_rewards ? 'on, creator fee paid to holders in BTC' : undefined,
@@ -110,7 +108,7 @@ export function facts(p) {
     };
   }
   return {
-    summoned, board: 'chain', coin: `${p.txid}:${p.vout}`, block: p.height, value_sats: p.value, value_sbtc: p.value / 1e8, address: p.address,
+    board: 'chain', coin: `${p.txid}:${p.vout}`, block: p.height, value_sats: p.value, value_sbtc: p.value / 1e8, address: p.address,
     output_type: p.out_type, lock: p.kind, signature_bytes: p.sig_bytes || undefined, leaf_script_bytes: p.script_bytes || undefined,
     fee_sats: p.fee || undefined, sent_back_to_same_address: Boolean(p.self_send), born: p.born, notes: p.lore,
   };

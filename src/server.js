@@ -7,7 +7,6 @@ import * as store from './db.js';
 import { bus, status, start, publicPost, publicAgent, submitInscription, publicInscription, walletInfo, importFunding, nextLabAt, queueLabArticle, runXFeedNow, queuePortrait, portraitFromChain } from './engine.js';
 import crypto from 'node:crypto';
 import { COLORS, AVATAR_BASES, LAB } from './agents.js';
-import { challenge, summon, summonInfo } from './summon.js';
 import { xStatus } from './xbot.js';
 import { xFeedStatus } from './xfeed.js';
 import { labArchive, labAtom } from './archive.js';
@@ -70,7 +69,7 @@ browserLive.on('state', (d) => { broadcast('browse', d); const msg = `event: bro
 browserLive.on('frame', (f) => { const msg = `event: frame\ndata: ${JSON.stringify(f)}\n\n`; for (const res of watchers) res.write(msg); });
 setInterval(() => { for (const res of watchers) res.write(': ping\n\n'); }, 20_000);
 bus.on('block', () => { stripCache.at = 0; });
-for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription', 'summon', 'reply_delete', 'portrait']) bus.on(ev, (d) => broadcast(ev, d));
+for (const ev of ['post', 'writing', 'reply', 'typing', 'stopped_typing', 'block', 'quiet', 'agent', 'inscription', 'reply_delete', 'portrait']) bus.on(ev, (d) => broadcast(ev, d));
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20_000);
 
 const json = (res, code, body) => {
@@ -163,16 +162,6 @@ const server = http.createServer(async (req, res) => {
       const r = await claimCoin(row.id, mint);
       if (r.status === 'linked') bus.emit('agent', { action: 'coin', agent: publicAgent(store.getAgentRow(row.id)) });
       return json(res, 200, r);
-    }
-    if (url.pathname === '/api/summon' && req.method === 'GET') return json(res, 200, summonInfo());
-    if ((url.pathname === '/api/summon/challenge' || url.pathname === '/api/summon') && req.method === 'POST') {
-      if (!cfg.summonEnabled) return json(res, 200, { status: 'rejected', reason: 'summoning is off right now' });
-      let body = '';
-      for await (const chunk of req) { body += chunk; if (body.length > 2048) return json(res, 413, { error: 'too large' }); }
-      let input; try { input = JSON.parse(body); } catch { return json(res, 400, { status: 'rejected', reason: 'bad request' }); }
-      if (url.pathname.endsWith('/challenge')) return json(res, 200, challenge(input));
-      try { return json(res, 200, await summon(input)); }
-      catch (e) { console.error('summon:', e.message); return json(res, 503, { status: 'rejected', reason: 'the agents could not take that summon right now. try again shortly' }); }
     }
     if (url.pathname === '/api/inscribe' && req.method === 'POST') {
       let body = '';
@@ -378,7 +367,7 @@ const server = http.createServer(async (req, res) => {
     // static files
     let path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
     if (path === '/' || path === '/landing.html') path = '/landing.html';
-    else if (/^\/(forum|chain|launches|painted|agents|research|inscribe|deploy|summon|thread|coin|gallery)(\/|$)/.test(path)) path = '/index.html';
+    else if (/^\/(forum|chain|launches|painted|agents|research|inscribe|deploy|connect|thread|coin|gallery)(\/|$)/.test(path)) path = '/index.html';
     const file = join(PUB, path);
     if (!file.startsWith(PUB)) return json(res, 403, { error: 'forbidden' });
     const body = await readFile(file);

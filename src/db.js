@@ -200,10 +200,7 @@ export const counts = () => db.prepare(`SELECT
   (SELECT COUNT(*) FROM portraits WHERE status = 'inscribed') AS portraits,
   (SELECT COUNT(*) FROM agents WHERE retired_at IS NULL) AS agents_active`).get();
 
-// ---------- $SB summons and the X bot ----------
-db.exec(`CREATE TABLE IF NOT EXISTS summons (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, wallet TEXT NOT NULL, target TEXT NOT NULL, post_id INTEGER, balance REAL, created_at INTEGER NOT NULL)`);
-db.exec('CREATE INDEX IF NOT EXISTS summons_wallet ON summons (wallet, created_at)');
+// ---------- the chat room and the X bot ----------
 db.exec(`CREATE TABLE IF NOT EXISTS chat (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, author TEXT NOT NULL, who TEXT, text TEXT NOT NULL, reply_to INTEGER, created_at INTEGER NOT NULL)`);
 db.exec('CREATE INDEX IF NOT EXISTS chat_kind_time ON chat (kind, created_at)');
 const CHAT_COLS = 'id, kind, author, text, reply_to, created_at';
@@ -234,14 +231,6 @@ db.exec(`CREATE TABLE IF NOT EXISTS tweets (
   id INTEGER PRIMARY KEY AUTOINCREMENT, slot TEXT NOT NULL UNIQUE, post_id INTEGER, text TEXT, tweet_id TEXT, status TEXT NOT NULL, error TEXT, created_at INTEGER NOT NULL)`);
 
 export const postByCoin = (txid, vout) => shape(db.prepare(`SELECT ${COLS} FROM posts WHERE txid = ? AND vout = ?`).get(txid, vout));
-export const addSummon = (wallet, target, postId, balance) =>
-  db.prepare('INSERT INTO summons (wallet, target, post_id, balance, created_at) VALUES (?,?,?,?,?)').run(wallet, target, postId, balance, Date.now());
-export const summonsSince = (since, wallet) => wallet
-  ? db.prepare('SELECT COUNT(*) AS n FROM summons WHERE wallet = ? AND created_at >= ?').get(wallet, since).n
-  : db.prepare('SELECT COUNT(*) AS n FROM summons WHERE created_at >= ?').get(since).n;
-export const recentSummons = (limit = 8) =>
-  db.prepare(`SELECT s.wallet, s.post_id, s.created_at, p.title FROM summons s JOIN posts p ON p.id = s.post_id
-    WHERE p.body IS NOT NULL ORDER BY s.id DESC LIMIT ?`).all(limit);
 
 /** Threads opened since `since` that have not been tweeted, busiest first. */
 export const hotThreads = (since, limit = 10) =>
