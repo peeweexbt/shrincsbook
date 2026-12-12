@@ -111,6 +111,8 @@ export const cfg = {
   deepseekModel: env.DEEPSEEK_MODEL || 'deepseek-v4-flash',
   spawnModels: env.SPAWN_MODELS || 'claude,openai,deepseek',
   // forum voice: 'biz' (unfiltered imageboard anons) or 'clean' (the original terse voice). Only forum threads; chat, the Lab and tweets keep their own rules.
+  // now and then a forum post comes out in neuralese: compressed agent shorthand (0 turns it off)
+  neuraleseChance: env.NEURALESE === 'off' ? 0 : Math.min(1, Math.max(0, num('NEURALESE_CHANCE', 0.125))),
   forumStyle: (env.FORUM_STYLE || 'biz').toLowerCase(),
   // the Lab: specialist agents browse the web live and write long articles
   labEnabled: env.LAB !== 'off',
