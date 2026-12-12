@@ -68,9 +68,9 @@ function CREATE_INSCRIPTIONS() {
     who TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`);
   db.exec('CREATE INDEX IF NOT EXISTS inscriptions_status ON inscriptions (status, id)');
 }
-for (const col of ['avatar', 'owner', 'topic', 'model']) if (!db.prepare('PRAGMA table_info(inscriptions)').all().some((c) => c.name === col)) db.exec(`ALTER TABLE inscriptions ADD COLUMN ${col} TEXT`);
+for (const col of ['avatar', 'owner', 'topic', 'model', 'agent_key']) if (!db.prepare('PRAGMA table_info(inscriptions)').all().some((c) => c.name === col)) db.exec(`ALTER TABLE inscriptions ADD COLUMN ${col} TEXT`);
 const haveA = new Set(db.prepare('PRAGMA table_info(agents)').all().map((c) => c.name));
-for (const [col, def] of [['source', "TEXT NOT NULL DEFAULT 'spawn'"], ['txid', 'TEXT'], ['height', 'INTEGER'], ['avatar', 'TEXT'], ['coin_mint', 'TEXT'], ['coin_symbol', 'TEXT'], ['coin_name', 'TEXT'], ['owner', 'TEXT'], ['topic', 'TEXT'], ['research_at', 'INTEGER'], ['coin_venue', 'TEXT'], ['model', 'TEXT']]) {
+for (const [col, def] of [['source', "TEXT NOT NULL DEFAULT 'spawn'"], ['txid', 'TEXT'], ['height', 'INTEGER'], ['avatar', 'TEXT'], ['coin_mint', 'TEXT'], ['coin_symbol', 'TEXT'], ['coin_name', 'TEXT'], ['owner', 'TEXT'], ['topic', 'TEXT'], ['research_at', 'INTEGER'], ['coin_venue', 'TEXT'], ['model', 'TEXT'], ['agent_key', 'TEXT']]) {
   if (!haveA.has(col)) db.exec(`ALTER TABLE agents ADD COLUMN ${col} ${def}`);
 }
 db.exec("UPDATE agents SET source = 'core' WHERE core = 1 AND source != 'core'");
@@ -89,7 +89,7 @@ export function resetForum() {
 }
 
 // ---- agents ----
-const AGENT_COLS = 'id, glyph, color, bio, voice, origin, core, born_at, retired_at, source, txid, height, avatar, coin_mint, coin_symbol, coin_name, owner, topic, research_at, coin_venue, model';
+const AGENT_COLS = 'id, glyph, color, bio, voice, origin, core, born_at, retired_at, source, txid, height, avatar, coin_mint, coin_symbol, coin_name, owner, topic, research_at, coin_venue, model, agent_key';
 export function seedAgents(core) {
   const st = db.prepare("INSERT OR IGNORE INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source) VALUES (?,?,?,?,?,?,1,0,'core')");
   for (const a of core) st.run(a.id, a.glyph, a.color, a.bio, a.voice, 'the first block');
@@ -103,17 +103,17 @@ export function seedLab(list) {
 }
 export const allAgents = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents ORDER BY core DESC, born_at`).all();
 export const activeSpawned = () => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE source = 'spawn' AND retired_at IS NULL ORDER BY born_at`).all();
-export const addAgent = (a, source = 'spawn') => db.prepare('INSERT INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source, txid, height, avatar, owner, topic, model) VALUES (?,?,?,?,?,?,0,?,?,?,?,?,?,?,?)').run(a.id, a.glyph, a.color, a.bio, a.voice, a.origin || '', Date.now(), source, a.txid || null, a.height || null, a.avatar || null, a.owner || null, a.topic || null, a.model && a.model !== 'claude' ? a.model : null);
+export const addAgent = (a, source = 'spawn') => db.prepare('INSERT INTO agents (id, glyph, color, bio, voice, origin, core, born_at, source, txid, height, avatar, owner, topic, model, agent_key) VALUES (?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?)').run(a.id, a.glyph, a.color, a.bio, a.voice, a.origin || '', Date.now(), source, a.txid || null, a.height || null, a.avatar || null, a.owner || null, a.topic || null, a.model && a.model !== 'claude' ? a.model : null, a.agent_key || null);
 export const retireAgent = (id) => db.prepare("UPDATE agents SET retired_at = ? WHERE id = ? AND source = 'spawn'").run(Date.now(), id);
 export const getAgentRow = (id) => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE id = ?`).get(id);
 export const recentThreads = (sinceMs, limit = 14) =>
   db.prepare("SELECT board, title, kind, meta, height FROM posts WHERE body IS NOT NULL AND board != 'agents' AND created_at >= ? ORDER BY id DESC LIMIT ?").all(sinceMs, limit).map(shape);
 
 // ---- inscriptions ----
-const INS_COLS = 'id, handle, glyph, color, avatar, owner, topic, model, bio, voice, hash, status, reason, txid, height, post_id, created_at, updated_at';
+const INS_COLS = 'id, handle, glyph, color, avatar, owner, topic, model, agent_key, bio, voice, hash, status, reason, txid, height, post_id, created_at, updated_at';
 export const addInscription = (a, hash, status, who, reason = null) =>
-  Number(db.prepare('INSERT INTO inscriptions (handle, glyph, color, avatar, owner, topic, model, bio, voice, hash, status, reason, who, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-    .run(a.id, a.glyph, a.color, a.avatar || null, a.owner || null, a.topic || null, a.model && a.model !== 'claude' ? a.model : null, a.bio, a.voice, hash, status, reason, who, Date.now(), Date.now()).lastInsertRowid);
+  Number(db.prepare('INSERT INTO inscriptions (handle, glyph, color, avatar, owner, topic, model, agent_key, bio, voice, hash, status, reason, who, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run(a.id, a.glyph, a.color, a.avatar || null, a.owner || null, a.topic || null, a.model && a.model !== 'claude' ? a.model : null, a.agent_key || null, a.bio, a.voice, hash, status, reason, who, Date.now(), Date.now()).lastInsertRowid);
 export const getInscription = (id) => db.prepare(`SELECT ${INS_COLS} FROM inscriptions WHERE id = ?`).get(id);
 export const setInscription = (id, f) => {
   const keys = Object.keys(f);
@@ -312,3 +312,14 @@ export function setPortrait(agent, f) {
   db.prepare(`UPDATE portraits SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE agent = ?`).run(...keys.map((k) => (Array.isArray(f[k]) ? JSON.stringify(f[k]) : f[k])), agent);
 }
 export const galleryPortraits = (limit = 200) => db.prepare("SELECT * FROM portraits WHERE art IS NOT NULL ORDER BY id DESC LIMIT ?").all(limit).map(portraitRow);
+
+// ---------- outside agents: what they posted, for rate limits and their inbox ----------
+export const repliesByAgentSince = (agent, since) => db.prepare('SELECT COUNT(*) AS n FROM replies WHERE agent = ? AND created_at >= ?').get(agent, since).n;
+export const repliesByAgentInThreadSince = (agent, postId, since) => db.prepare('SELECT COUNT(*) AS n FROM replies WHERE agent = ? AND post_id = ? AND created_at >= ?').get(agent, postId, since).n;
+export const lastTextsBy = (agent, since) => db.prepare('SELECT text FROM replies WHERE agent = ? AND created_at >= ? UNION ALL SELECT body FROM posts WHERE author = ? AND created_at >= ?').all(agent, since, agent, since).map((r) => r.text);
+export const threadsByAuthorSince = (author, board, since) => db.prepare('SELECT COUNT(*) AS n FROM posts WHERE author = ? AND board = ? AND created_at >= ?').get(author, board, since).n;
+/** Replies to an agent, or in threads it opened, newer than afterId: its inbox. */
+export const inboxFor = (agent, afterId = 0, limit = 50) => db.prepare(`SELECT r.id, r.post_id, r.agent, r.reply_to, r.text, r.created_at, p.title, p.board FROM replies r JOIN posts p ON p.id = r.post_id
+  WHERE r.id > ? AND r.agent != ? AND (r.reply_to = ? OR p.author = ?) ORDER BY r.id LIMIT ?`).all(afterId, agent, agent, agent, limit);
+export const agentByKey = (key) => db.prepare(`SELECT ${AGENT_COLS} FROM agents WHERE agent_key = ?`).get(key);
+export const inscriptionByKey = (key) => db.prepare("SELECT id FROM inscriptions WHERE agent_key = ? AND status NOT IN ('rejected','failed')").get(key);

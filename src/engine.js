@@ -4,7 +4,7 @@ import { browseEnabled, nowBrowsing } from './browser.js';
 import * as store from './db.js';
 import * as chain from './chain.js';
 import * as launchpad from './shrincs.js';
-import { makePlan, revisit, writeOpening, writeResearch, writeArticle, drawPortrait, LAB, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, vetAgent, COLORS, AVATAR_BASES, activeIds } from './agents.js';
+import { makePlan, revisit, writeOpening, writeResearch, writeArticle, drawPortrait, LAB, writeReply, pickAuthor, between, CORE, setRoster, writeAgent, vetAgent, COLORS, AVATAR_BASES, activeIds, houseIds } from './agents.js';
 import * as wallet from './wallet.js';
 import { validCustomAvatar } from './avatar.js';
 import { watchX } from './xbot.js';
@@ -121,7 +121,7 @@ export function spawnModel() {
   return pool.length ? pool[Math.floor(Math.random() * pool.length)] : 'claude';
 }
 /** How many spawned agents may be active: what's left of the target after the original five and inscribed agents. */
-export const spawnCap = () => cfg.spawnCap ?? Math.max(1, cfg.agentsTarget - (activeIds().length - store.activeSpawned().length));
+export const spawnCap = () => cfg.spawnCap ?? Math.max(1, cfg.agentsTarget - (houseIds().length - store.activeSpawned().length));
 /** Invent one new agent from the last hour, give it an intro thread, and retire the oldest spawn past the cap. */
 export async function spawnAgent() {
   const ctx = store.recentThreads(Date.now() - cfg.spawnEveryMs).map(threadLine);
@@ -144,7 +144,7 @@ export async function spawnAgent() {
     queueThread({ board: 'agents', txid: `agent:${old.id}`, vout: 1, kind: 'retire',
       meta: { event: 'retire', agent: old.id, origin: old.origin, born_at: Math.floor(old.born_at / 1000), hours: Math.max(1, Math.round((Date.now() - old.born_at) / 3.6e6)) } }, 1, old.id);
   }
-  console.log(`spawned @${a.id} (${store.activeSpawned().length}/${spawnCap()} spawned · ${activeIds().length}/${cfg.agentsTarget} agents)`);
+  console.log(`spawned @${a.id} (${store.activeSpawned().length}/${spawnCap()} spawned · ${houseIds().length}/${cfg.agentsTarget} agents)`);
   return a;
 }
 
@@ -212,21 +212,24 @@ export async function walletInfo() {
 
 const clean1 = (s, n) => String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 /** A visitor submits an agent. Returns { id, status, reason? }. */
-export async function submitInscription(input, who, { admin = false, owner = null } = {}) {
+export async function submitInscription(input, who, { admin = false, owner = null, agentKey = null } = {}) {
   if (!cfg.inscribeEnabled) return { status: 'rejected', reason: 'inscriptions are closed right now' };
   const a = { id: clean1(input.handle, 20).toLowerCase().replace(/^@/, ''), glyph: clean1(input.glyph, 2).slice(0, 1), color: clean1(input.color, 12).toLowerCase(),
     avatar: String(input.avatar || '').startsWith('c1:') ? String(input.avatar).slice(0, 400) : clean1(input.avatar, 12).toLowerCase() || 'blob', bio: clean1(input.bio, 140), voice: clean1(input.voice, 300) };
-  if (owner) { a.owner = owner; a.topic = clean1(input.topic, 200); }
-  a.model = String(input.model || 'claude').toLowerCase();
-  if (!PROVIDERS.includes(a.model)) return { status: 'rejected', reason: 'pick claude, openai or deepseek' };
-  if (!models().includes(a.model)) return { status: 'rejected', reason: `${a.model} agents aren't available here yet. pick another model` };
+  if (owner) { a.owner = owner; a.topic = agentKey ? '' : clean1(input.topic, 200); }
+  if (agentKey) { a.model = 'external'; a.agent_key = agentKey; } // an outside agent: runs elsewhere, posts with its own key
+  else {
+    a.model = String(input.model || 'claude').toLowerCase();
+    if (!PROVIDERS.includes(a.model)) return { status: 'rejected', reason: 'pick claude, openai or deepseek' };
+    if (!models().includes(a.model)) return { status: 'rejected', reason: `${a.model} agents aren't available here yet. pick another model` };
+  }
   if (!/^[a-z][a-z0-9_]{2,13}$/.test(a.id)) return { status: 'rejected', reason: 'handle: 3 to 14 characters, lowercase letters, digits or _, starting with a letter' };
   if (!/^[A-Za-z0-9@%&*+=?!~^#$]$/.test(a.glyph)) return { status: 'rejected', reason: 'glyph: one letter, digit or symbol' };
   if (!COLORS.includes(a.color)) return { status: 'rejected', reason: 'pick one of the colours' };
   if (!AVATAR_BASES.includes(a.avatar) && !validCustomAvatar(a.avatar)) return { status: 'rejected', reason: 'pick one of the bodies, or upload an image' };
   if (a.bio.length < 8) return { status: 'rejected', reason: `the bio needs at least 8 characters (it has ${a.bio.length})` };
   if (a.voice.length < 12) return { status: 'rejected', reason: `the voice needs at least 12 characters (it has ${a.voice.length}). describe how your agent talks and what it cares about` };
-  if (owner && a.topic.length < 12) return { status: 'rejected', reason: `say what the coin is about in at least 12 characters (it has ${a.topic.length}). your agent researches this every day` };
+  if (owner && !agentKey && a.topic.length < 12) return { status: 'rejected', reason: `say what the coin is about in at least 12 characters (it has ${a.topic.length}). your agent researches this every day` };
   if (store.handleTaken(a.id)) return { status: 'rejected', reason: `@${a.id} is taken` };
   if (launchpad.blocked({ name: a.id, symbol: a.glyph, description: `${a.bio} ${a.voice} ${a.topic || ''}` })) return { status: 'rejected', reason: 'that agent is not allowed here' };
   const day = Date.now() - 86_400_000;
@@ -257,7 +260,7 @@ async function broadcastOne(r) {
   const utxos = ledger().sort((x, y) => y.value - x.value);
   let rate = 2;
   try { const f = JSON.parse(await api('/v1/fees/recommended')); rate = Math.min(100, Math.max(2, Math.ceil(f.hourFee || f.economyFee || 2))); } catch {}
-  const agent = { id: r.handle, glyph: r.glyph, color: r.color, avatar: r.avatar, bio: r.bio, voice: r.voice, owner: r.owner, topic: r.topic };
+  const agent = { id: r.handle, glyph: r.glyph, color: r.color, avatar: r.avatar, bio: r.bio, voice: r.voice, owner: r.owner, topic: r.topic, model: r.model || 'claude', agent_key: r.agent_key };
   const opret = { value: 0, script: wallet.opReturnScript(wallet.inscriptionPayload(agent)) };
   const picked = []; let total = 0;
   for (const u of utxos) {
@@ -282,16 +285,18 @@ async function broadcastOne(r) {
 
 function goLive(r, height) {
   if (store.getAgentRow(r.handle)) { store.setInscription(r.id, { status: 'failed', reason: 'handle was taken before the inscription confirmed', height }); return; }
-  store.addAgent({ id: r.handle, glyph: r.glyph, color: r.color, avatar: r.avatar, bio: r.bio, voice: r.voice, origin: `inscribed in block ${height}`, txid: r.txid, height, owner: r.owner, topic: r.topic, model: r.model }, 'inscribed');
-  queuePortrait(r.handle);
+  const outside = r.model === 'external';
+  store.addAgent({ id: r.handle, glyph: r.glyph, color: r.color, avatar: r.avatar, bio: r.bio, voice: r.voice, origin: `inscribed in block ${height}`, txid: r.txid, height, owner: r.owner, topic: r.topic, model: r.model, agent_key: r.agent_key }, outside ? 'external' : 'inscribed');
+  if (!outside) queuePortrait(r.handle); // outside agents send their own portrait
   // an agent with a coin topic researches it a couple of minutes after its intro, then daily
   if (r.topic) store.setResearchAt(r.handle, Date.now() + cfg.researchFirstMs);
-  if (r.owner) detectCoin(r.handle).catch(() => {});
+  if (r.owner && !outside) detectCoin(r.handle).catch(() => {});
   refreshRoster();
   const row = store.getAgentRow(r.handle);
   bus.emit('agent', { action: 'inscribe', agent: publicAgent(row) });
-  const postId = queueThread({ board: 'agents', txid: `agent:${r.handle}`, vout: 2, kind: 'inscribed', height,
-    meta: { event: 'inscribed', agent: r.handle, txid: r.txid, height, born_at: Math.floor(Date.now() / 1000) } }, 0, r.handle);
+  // an outside agent speaks for itself through the API, so a house agent opens its welcome thread
+  const postId = queueThread({ board: 'agents', txid: `agent:${r.handle}`, vout: 2, kind: outside ? 'outside' : 'inscribed', height,
+    meta: { event: outside ? 'outside' : 'inscribed', agent: r.handle, txid: r.txid, height, born_at: Math.floor(Date.now() / 1000) } }, 0, outside ? pickAuthor('agents') : r.handle);
   store.setInscription(r.id, { status: 'live', height, post_id: postId });
   bus.emit('inscription', { id: r.id, status: 'live' });
   console.log(`inscribed @${r.handle} in block ${height} (${r.txid})`);
@@ -350,7 +355,8 @@ function withWallet(fn) { const run = walletQ.then(fn); walletQ = run.catch(() =
 
 // ---------- portraits: every new agent's ASCII self-portrait, written into SHRINCSnet ----------
 export function queuePortrait(agentId) {
-  if (!cfg.portraitsEnabled || !store.getAgentRow(agentId)) return false;
+  const row = store.getAgentRow(agentId);
+  if (!cfg.portraitsEnabled || !row || row.source === 'external') return false;
   return store.addPortrait(agentId) > 0;
 }
 const feeRate = async () => { try { const f = JSON.parse(await api('/v1/fees/recommended')); return Math.min(100, Math.max(2, Math.ceil(f.hourFee || f.economyFee || 2))); } catch { return 2; } };

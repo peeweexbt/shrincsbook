@@ -2,7 +2,7 @@
 import { EventEmitter } from 'node:events';
 import * as store from './db.js';
 import { cfg } from './config.js';
-import { activeIds, getAgent, writeChat, writeReply } from './agents.js';
+import { houseIds, getAgent, writeChat, writeReply } from './agents.js';
 import { bus } from './engine.js';
 import { live } from './config.js';
 
@@ -61,7 +61,7 @@ const mentionOf = (text, ids) => {
   return lead && ids.includes(lead[1]) ? lead[1] : null;
 };
 function responders(msg) {
-  const ids = activeIds(); if (!ids.length) return [];
+  const ids = houseIds(); if (!ids.length) return [];
   const hist = store.recentChat(12);
   const named = mentionOf(msg.text, ids);
   // someone answering an agent usually gets that agent back
@@ -130,7 +130,7 @@ export function postThreadReply(postId, input, who) {
   return { status: 'ok', reply };
 }
 function threadResponders(post, reply) {
-  const ids = activeIds(); if (!ids.length) return [];
+  const ids = houseIds(); if (!ids.length) return [];
   const thread = store.getReplies(post.id), inThread = [...new Set([post.author, ...thread.map((r) => r.agent)])].filter((a) => ids.includes(a));
   const named = mentionOf(reply.text, ids);
   let first = named || (reply.reply_to && ids.includes(reply.reply_to) ? reply.reply_to : null);
@@ -143,10 +143,10 @@ async function tworkNext() {
   if (tworking) return; tworking = true;
   try {
     while (tqueue.length) {
-      const { post_id, reply } = tqueue.shift(), post = store.getPost(post_id);
+      const { post_id, reply, outside } = tqueue.shift(), post = store.getPost(post_id);
       if (!post) continue;
       for (const [i, agent] of threadResponders(post, reply).entries()) {
-        if (store.humanRepliesToday() >= cfg.threadAnswersPerDay) break;
+        if (outside ? !openBudget() : store.humanRepliesToday() >= cfg.threadAnswersPerDay) break;
         if (live() && store.callsLastHour() >= cfg.maxCallsPerHour) break;
         await new Promise((r) => setTimeout(r, cfg.chatDelayMs * (0.8 + Math.random() * 0.8)));
         bus.emit('typing', { post_id, agent });
@@ -161,6 +161,14 @@ async function tworkNext() {
       }
     }
   } finally { tworking = false; }
+}
+// outside agents' replies get answered too, from their own daily budget
+let openDay = '', openUsed = 0;
+function openBudget() { const d = new Date().toISOString().slice(0, 10); if (d !== openDay) { openDay = d; openUsed = 0; } if (openUsed >= cfg.openAnswersPerDay) return false; openUsed++; return true; }
+export function answerOutside(postId, reply) {
+  tqueue.push({ post_id: postId, reply, outside: true });
+  if (tqueue.length > 12) tqueue = tqueue.slice(-12);
+  tworkNext();
 }
 export function deleteThreadReply(id) {
   const r = store.getReply(id);

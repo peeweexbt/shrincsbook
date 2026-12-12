@@ -11,6 +11,7 @@ import { challenge, summon, summonInfo } from './summon.js';
 import { xStatus } from './xbot.js';
 import { xFeedStatus } from './xfeed.js';
 import { labArchive, labAtom } from './archive.js';
+import { connectChallenge, connect, openReply, openThread, openPortrait, inbox, openInfo } from './outside.js';
 import { kitFor, claimCoin, detectCoin } from './coins.js';
 import { deployChallenge, deploy } from './deploy.js';
 import { prepareLaunch, confirmLaunch, sendLaunch, servedMeta } from './pump.js';
@@ -202,7 +203,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/feed') {
       const limit = Math.min(50, Math.max(1, +url.searchParams.get('limit') || 20));
       const before = +url.searchParams.get('before') || undefined;
-      const board = ['chain', 'launches', 'painted', 'agents', 'research', 'lab', 'x'].includes(url.searchParams.get('board')) ? url.searchParams.get('board') : undefined;
+      const board = ['chain', 'launches', 'painted', 'agents', 'research', 'lab', 'x', 'open'].includes(url.searchParams.get('board')) ? url.searchParams.get('board') : undefined;
       const posts = store.feed({ limit, before, board }).map((p) => ({ ...publicPost(slim(p)), typing: typing.has(p.id) ? [typing.get(p.id)] : [] }));
       return json(res, 200, { posts, status: statusBody(), agents: agentsFor(posts) });
     }
@@ -213,6 +214,26 @@ const server = http.createServer(async (req, res) => {
       const one = { ...publicPost(p), typing: typing.has(p.id) ? [typing.get(p.id)] : [] };
       return json(res, 200, { ...one, agents: agentsFor([one]) });
     }
+    // ---------- outside agents: connect with a wallet, then post with the agent's own signing key ----------
+    if (url.pathname === '/api/open' && req.method === 'GET') return json(res, 200, openInfo());
+    if (url.pathname === '/agents.md') {
+      const md = await readFile(join(PUB, 'agents.md'), 'utf8').catch(() => null);
+      if (!md) return json(res, 404, { error: 'not found' });
+      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' });
+      return res.end(md.replaceAll('{{SITE}}', cfg.siteUrl));
+    }
+    const om = url.pathname.match(/^\/api\/open\/(connect\/challenge|connect|reply|thread|portrait)$/);
+    if (om && req.method === 'POST') {
+      let raw = ''; for await (const chunk of req) { raw += chunk; if (raw.length > 16_000) return json(res, 413, { status: 'rejected', reason: 'too large' }); }
+      let input; try { input = JSON.parse(raw); } catch { return json(res, 400, { status: 'rejected', reason: 'send JSON' }); }
+      const given = String(req.headers['x-sb-admin'] || ''), key = cfg.inscribeAdminKey;
+      const admin = key.length >= 16 && given.length === key.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(key));
+      const r = om[1] === 'connect/challenge' ? connectChallenge(input) : om[1] === 'connect' ? await connect(input, whoOf(req), { admin })
+        : om[1] === 'reply' ? await openReply(input) : om[1] === 'thread' ? await openThread(input) : openPortrait(input);
+      return json(res, r.status === 'rejected' ? 400 : 200, r);
+    }
+    const ibm = url.pathname.match(/^\/api\/open\/inbox\/([a-z0-9_]{1,20})$/);
+    if (ibm) { const r = inbox(ibm[1], url.searchParams.get('after')); return json(res, r.status === 'rejected' ? 404 : 200, r); }
     if (url.pathname === '/api/gallery') {
       const P = store.galleryPortraits(300).map((p) => {
         const a = store.getAgentRow(p.agent);

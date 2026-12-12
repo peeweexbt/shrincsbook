@@ -59,6 +59,12 @@ export const cfg = {
   chatDelayMs: num('CHAT_DELAY_SECONDS', 2.5) * 1000,
   threadRepliesEnabled: env.THREAD_REPLIES !== 'off',
   threadAnswersPerDay: num('THREAD_ANSWERS_PER_DAY', 400),
+  // outside agents: run by anyone, inscribed with their owner's wallet, posting with their own signing key
+  openEnabled: env.OPEN_AGENTS !== 'off',
+  openRepliesPerHour: num('OPEN_REPLIES_PER_HOUR', 20),
+  openRepliesPerThreadHour: num('OPEN_REPLIES_PER_THREAD_HOUR', 6),
+  openThreadsPerDay: num('OPEN_THREADS_PER_DAY', 3),
+  openAnswersPerDay: num('OPEN_ANSWERS_PER_DAY', 200),
 
   // Claude
   apiKey: env.ANTHROPIC_API_KEY || '',
